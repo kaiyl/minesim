@@ -988,7 +988,7 @@ PAGE = Template("""
     });
     byId("sv-day").textContent = "Day " + Math.floor(day);
     byId("sv-range").value = day;
-    byId("sv-stats").innerHTML = "<b>" + active + "</b> of " + SV.active + " stopes busy &#183; <b>" +
+    byId("sv-stats").innerHTML = "<b>" + active + "</b> of " + SV.active + " stopes busy (" + SV.planned + " in this section) &#183; <b>" +
       Math.round(ore / 1000).toLocaleString() + "k t</b> mucked<br><b>" + mucking + "</b> being mucked, sharing <b>" +
       SV.loadersOre + "</b> loaders<br>&#128165; Today's blasts: <b>" + (fired ? fired + " stope" + (fired > 1 ? "s" : "") : "tunnel faces only") + "</b>";
     drawStope(day);

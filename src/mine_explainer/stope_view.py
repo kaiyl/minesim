@@ -229,6 +229,8 @@ def _cell(i: int, b: Block, lay: Layout, ph: list[tuple[str, float]], total: flo
 
 def _svg(profile: MineProfile, ph, lay: Layout, blocks, waits, total: float, loop: float) -> str:
     cells = "".join(_cell(i, b, lay, ph, total, loop) for i, b in enumerate(blocks))
+    # The grid is a stretch of the ore body, not the stopes being worked, so say both numbers.
+    planned, active = len(blocks), profile.stages.stoping.active_stopes.value
     right = lay.x(lay.cols - 1) + lay.cell_w + 6
     drives = "".join(
         f'<line x1="{X0 - 6}" y1="{y - 5}" x2="{right:.0f}" y2="{y - 5}" stroke="#cfd6de" stroke-width="5"/>'
@@ -292,8 +294,8 @@ def _svg(profile: MineProfile, ph, lay: Layout, blocks, waits, total: float, loo
   </defs>
   <rect width="1200" height="640" fill="#eef1f4"/>
   <text x="40" y="66" style="font-size:15px;font-weight:700;fill:#1b2a3a">Long section: looking at the ore body face-on</text>
-  <text x="40" y="85" style="font-size:11.5px;fill:#6b7785">Each block is one stope. P is mined first, S waits for both neighbours. <tspan style="font-weight:700;fill:#2f80ed">Click any block to look inside it.</tspan></text>
-  <text x="40" y="102" style="font-size:11.5px;fill:#6b7785">&#128165; Stopes fire in rounds at the central blast, with the tunnel faces. Some days one fires, some days several.</text>
+  <text x="40" y="85" style="font-size:11.5px;fill:#6b7785">Each block is one stope: <tspan style="font-weight:700;fill:#1b2a3a">{planned} in this section of the ore body</tspan>. Your slider sets how many are worked at once (<tspan style="font-weight:700;fill:#1b2a3a">{active:.0f}</tspan>).</text>
+  <text x="40" y="102" style="font-size:11.5px;fill:#6b7785">P is mined first, S waits for both neighbours. &#128165; Stopes fire in rounds at the central blast. <tspan style="font-weight:700;fill:#2f80ed">Click any block to look inside it.</tspan></text>
   {drives}
   {cells}
   <rect id="sv-nb0" fill="none" stroke="#f5a524" stroke-width="3" stroke-dasharray="6 3" rx="3" display="none"/>
@@ -460,6 +462,7 @@ def stope_view(profile: MineProfile, base: Results) -> tuple[str, dict]:
         "dilution": round(profile.stages.stoping.dilution.value * 100),
         "tonnes": profile.stages.stoping.stope_tonnes.value,
         "active": profile.stages.stoping.active_stopes.value,
+        "planned": len(blocks),
         "every": round(max(p.stoping_days, p.development_days, p.needed_days), 1),
         "who": _who(base),
         "total": total,

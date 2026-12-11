@@ -124,3 +124,10 @@ def test_stope_slider_goes_down_to_one(profile):
     one = apply_overrides(profile, {"stages.stoping.active_stopes": 1})
     html, data = stope_view(one, run(one))
     assert data["every"] == pytest.approx(sum(d for _, d in data["phases"]))
+
+
+def test_stope_view_says_how_many_stopes_the_grid_holds_and_how_many_are_worked(profile):
+    from mine_explainer.stope_view import stope_view
+    html, data = stope_view(profile, run(profile))
+    assert f"{data['planned']} in this section of the ore body" in html
+    assert data["planned"] > data["active"]
