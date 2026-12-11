@@ -8,7 +8,7 @@ from mine_explainer.context import load_profile
 from mine_explainer.engine import change_cost, rank_levers, run
 from mine_explainer.formulas import Term, fmt, formulas
 from mine_explainer.numbers import explain
-from mine_explainer.scene import scene_html, stage_status
+from mine_explainer.scene import scene_html, spare
 from mine_explainer.validate import apply_overrides, get_param, validate
 
 PROFILE_PATH = Path(__file__).parents[2] / "profiles" / "underground_gold.yaml"
@@ -209,7 +209,7 @@ def sidebar(profile):
             with st.container(border=True, key=f"grp_{'hot' if hot else 'cool'}_{title.split()[0].lower()}"):
                 head = f"{ICONS.get(title, '')} **{title}**"
                 if stages and stages[0] in by_key:
-                    head += " · " + stage_status(stages[0], by_key[stages[0]], current, short=True)
+                    head += " · " + spare(by_key[stages[0]], now.ore_milled_t)
                 if hot:
                     head += " &nbsp;:red-badge[BOTTLENECK]"
                 st.markdown(head)

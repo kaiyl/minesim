@@ -59,7 +59,7 @@ def test_whole_mine_leaves_the_stope_cycle_to_the_stope_tab():
         assert step not in mine
 
 
-def test_development_reads_as_ahead_and_stoping_as_stopes_working(profile):
+def test_every_stage_reads_as_spare_room(profile):
     html = scene_html(profile, run(profile))
-    assert "Development · 29% ahead" in html
-    assert "17 of 24 stopes" in html
+    assert "Hauling · at the limit" in html
+    assert "Milling · 15% spare" in html

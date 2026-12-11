@@ -396,12 +396,14 @@ PAGE = Template("""
   #mineView svg { transition: opacity 0.3s; }
   #mineView.dim svg { opacity: 0.4; }
   .daybar { cursor: pointer; }
-  .news { position: absolute; left: 50%; top: 46px; transform: translateX(-50%); display: flex; gap: 8px;
-          align-items: center; background: #1b2a3a; color: #fff; font-size: 12px; padding: 5px 12px 5px 6px;
-          border-radius: 999px; box-shadow: 0 2px 8px rgba(0,0,0,0.15); white-space: nowrap; }
-  .news b { background: #f5b301; color: #1b2a3a; font-size: 10px; letter-spacing: 0.06em; padding: 2px 7px;
-            border-radius: 999px; }
-  #newsTxt { transition: opacity 0.3s; }
+  .note { position: absolute; transform: translate(-50%, -100%); background: #1b2a3a; color: #fff;
+          font-size: 12px; padding: 5px 10px; border-radius: 8px; white-space: nowrap; pointer-events: none;
+          opacity: 0; transition: opacity 0.4s; box-shadow: 0 3px 10px rgba(0,0,0,0.2); z-index: 4; }
+  .note::after { content: ""; position: absolute; left: 50%; bottom: -5px; margin-left: -5px;
+                 border: 5px solid transparent; border-bottom: 0; border-top-color: #1b2a3a; }
+  .note.on { opacity: 1; }
+  .note.event { background: #b86e00; }
+  .note.event::after { border-top-color: #b86e00; }
   .poured { margin-top: 5px; padding-top: 5px; border-top: 1px dashed #dde3ea; font-size: 12px; }
   .poured b { color: #9a6a00; }
   .tip { position: absolute; pointer-events: none; background: #1b2a3a; color: #fff; font-size: 12px;
@@ -467,7 +469,7 @@ PAGE = Template("""
     <div class="card" id="card"></div>
     <div class="clock" id="clock"></div>
     <div class="tip" id="tip"></div>
-    <div class="news" id="news"><b>MINE NEWS</b><span id="newsTxt"></span></div>
+    <div class="note" id="note"></div>
     <div class="controls">
       <button id="tour">&#9654; Tour the mine</button>
       <button id="prev">&#8249;</button>
@@ -579,20 +581,31 @@ PAGE = Template("""
     dayMark.style.left = (h / 24 * 100).toFixed(2) + "%";
     // Gold only pours in working hours, so the counter stalls during the orange stops.
     const idle = DATA.day.events.reduce((a, e) => a + Math.max(0, Math.min(h, e.to) - e.from), 0);
-    const oz = DATA.news.ozDay * (h - idle) / worked;
-    poured.innerHTML = "&#129351; Poured today: <b>" + Math.round(oz).toLocaleString() + " oz</b> &#183; $$" +
-      (oz * DATA.news.price / 1e6).toFixed(1) + "M";
-    if (ev && ev !== lastEv) say("&#128226; " + ev.label);
-    lastEv = ev;
+    const oz = DATA.gold.ozDay * (h - idle) / worked;
+    poured.innerHTML = "&#129351; Poured today: <b>" + Math.round(oz).toLocaleString() + " oz</b> &#183; " + cash(oz * DATA.gold.price);
   }
-  const poured = document.getElementById("poured"), newsTxt = document.getElementById("newsTxt");
-  let lastEv = null, newsI = 0, newsAt = 0;
-  function say(html) { newsTxt.innerHTML = html; newsAt = performance.now(); }
+  const poured = document.getElementById("poured");
+  // Notifications pop up where things happen: stops during the day win, otherwise they take turns.
+  const note = document.getElementById("note");
+  let noteI = 0, noteAt = -1e9, noteEv = null;
+  function pop(n, isEvent) {
+    note.innerHTML = n.text; note.style.left = (n.x / 12) + "%"; note.style.top = (n.y / 6.4) + "%";
+    note.classList.toggle("event", !!isEvent); note.classList.add("on"); noteAt = performance.now();
+  }
   setInterval(() => {
-    if (performance.now() - newsAt < 5500) return;
-    say(DATA.news.items[newsI++ % DATA.news.items.length]);
-  }, 500);
-  say(DATA.news.items[newsI++]);
+    const ev = DATA.day.events.find(e => clk.h >= e.from && clk.h < e.to);
+    const kind = ev ? ev.label.split(":")[0] : null;
+    if (kind !== noteEv) {
+      noteEv = kind;
+      if (kind && DATA.notes.events[kind]) return pop(DATA.notes.events[kind], true);
+      note.classList.remove("on"); noteAt = performance.now() - 3500;
+    }
+    if (kind) return;
+    const age = performance.now() - noteAt;
+    if (age > 4500 && note.classList.contains("on")) note.classList.remove("on");
+    if (age > 6000 && DATA.notes.cycle.length) pop(DATA.notes.cycle[noteI++ % DATA.notes.cycle.length]);
+  }, 250);
+  function cash(x) { return x >= 1e6 ? "$$" + (x / 1e6).toFixed(1) + "M" : "$$" + Math.round(x / 1e3) + "k"; }
   setInterval(dayTick, 100); dayTick();
 
   const tip = document.getElementById("tip");
@@ -831,27 +844,29 @@ def _day(profile: MineProfile) -> dict:
     return {"seconds": DAY_SECONDS, "events": [e for e in events if e["to"] > e["from"]]}
 
 
-HEADLINES = {
-    "development": "&#9935;&#65039; Tunnels can't open new ore fast enough. Development is the bottleneck",
-    "stoping": "&#128165; Not enough stopes ready to muck. Stoping is the bottleneck",
-    "hauling": "&#128666; Ore piling up at the loaders while trucks catch up. Hauling is the bottleneck",
-    "hoisting": "&#127959;&#65039; Queue at the shaft. Hoisting is the bottleneck",
-    "milling": "&#9881;&#65039; Stockpile growing on surface. The mill is the bottleneck",
+# Where each stage's backlog shows up in the drawing, and what it looks like there.
+BACKLOG = {
+    "development": (390, 555, "&#9935;&#65039; New ore isn't being opened fast enough"),
+    "stoping": (700, 520, "&#128165; Loaders waiting for blasted ore"),
+    "hauling": (600, 470, "&#128666; Ore waiting here for a truck"),
+    "hoisting": (850, 300, "&#127959;&#65039; Ore queuing for the hoist"),
+    "milling": (1080, 175, "&#9881;&#65039; Stockpile growing. The mill can't keep up"),
 }
 
 
-def _news(profile: MineProfile, r: Results, down: int) -> dict:
-    s = profile.stages
-    busy = {x.key: x.utilization for x in r.stages}
-    items = [
-        HEADLINES[r.bottleneck],
-        f"&#128295; {down} of {s.hauling.truck_count.value:.0f} trucks in the workshop today",
-        f"&#129351; Gold at ${profile.market.gold_price_per_oz.value:,.0f} an ounce",
-        f"&#127959;&#65039; Hoist running {busy['hoisting']:.0%} busy, mill {busy['milling']:.0%} busy",
-        f"&#129704; {s.stoping.active_stopes.value * busy['stoping']:.0f} of {s.stoping.active_stopes.value:.0f} "
-        "stopes working",
-    ]
-    return {"items": items, "ozDay": r.oz_recovered_per_day, "price": profile.market.gold_price_per_oz.value}
+def _notes(profile: MineProfile, r: Results, down: int) -> dict:
+    """Pop-up notifications, each placed where it happens in the drawing (1200 x 640 units)."""
+    x, y, text = BACKLOG[r.bottleneck]
+    cycle = [{"x": x, "y": y, "text": text}]
+    if down > 0:
+        cycle.append({"x": 135, "y": 425, "text": f"&#128295; {down} truck{'s' if down > 1 else ''} in for repair"})
+    cycle.append({"x": 1150, "y": 150, "text": f"&#129351; Gold pour: about {r.oz_recovered_per_day:,.0f} oz a day"})
+    events = {
+        "Shift change": {"x": 400, "y": 225, "text": "&#128119; Shift change. Crews heading underground"},
+        "Meal break": {"x": 400, "y": 225, "text": "&#127869;&#65039; Meal break. Machines idle"},
+        "Blasting": {"x": 760, "y": 410, "text": "&#128165; Blasting! Everyone out until the smoke clears"},
+    }
+    return {"cycle": cycle, "events": events}
 
 
 def _tips(profile: MineProfile, r: Results, down: int) -> list[list[str]]:
@@ -879,6 +894,14 @@ def _tips(profile: MineProfile, r: Results, down: int) -> list[list[str]]:
                        f"Recovers {s.milling.recovery.value:.0%} of the gold."],
         ["#g-hauling", f"Ramp: {trucks} trucks carry ore and waste up to the shaft. {busy['hauling']:.0%} busy."],
     ]
+
+
+def spare(res, through: float) -> str:
+    """One measure for every stage: how much more ore it could handle than is getting through."""
+    if through <= 0:
+        return "no ore moving"
+    extra = res.ore_limit_t / through - 1
+    return "at the limit" if extra < 0.005 else f"{extra:.0%} spare"
 
 
 def stage_status(key: str, res, profile: MineProfile, short: bool = False) -> str:
@@ -937,7 +960,7 @@ def scene_html(profile: MineProfile, r: Results) -> str:
     for key in ORDER:
         x, y = ANCHORS[key]
         cls = "pill bottleneck" if key == r.bottleneck else "pill"
-        text = stages[key]["label"] + " · " + stage_status(key, by_key[key], profile, short=True)
+        text = stages[key]["label"] + " · " + spare(by_key[key], r.ore_milled_t)
         pills.append(f'<button class="{cls}" data-key="{key}" '
                      f'style="left:{x / 12:.2f}%;top:{y / 6.4:.2f}%">{text}</button>')
 
@@ -961,6 +984,8 @@ def scene_html(profile: MineProfile, r: Results) -> str:
         svg=svg, pills="\n".join(pills), stopeview=stope_html,
         stopetag='<span class="tabtag"></span>' if r.bottleneck == "stoping" else "", stopedata=json.dumps(stope_data),
         data=json.dumps({"stages": stages, "bottleneck": r.bottleneck, "day": _day(profile),
-                         "tips": _tips(profile, r, down), "news": _news(profile, r, down)}),
+                         "tips": _tips(profile, r, down),
+                         "notes": _notes(profile, r, down),
+                         "gold": {"ozDay": r.oz_recovered_per_day, "price": profile.market.gold_price_per_oz.value}}),
         order=json.dumps(ORDER),
     )
