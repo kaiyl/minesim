@@ -20,6 +20,7 @@ CONTROLS = [
     ]),
     ("Milling", ["milling"], [
         ("stages.milling.rated_tph", "Mill rate (t/h)", "int", 10),
+        ("stages.milling.availability", "Mill uptime", "pct", 1),
     ]),
     # Shift change takes hours from every machine at once, so it gets its own group.
     ("Working day", [], [

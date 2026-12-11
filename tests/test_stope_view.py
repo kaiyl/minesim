@@ -11,9 +11,17 @@ from mine_explainer.validate import apply_overrides
 PROFILE = Path(__file__).parent.parent / "profiles" / "underground_gold.yaml"
 
 
+# The demo baseline starts at one truck. These tests check how a fully equipped mine behaves.
+FULL_MINE = {"stages.hauling.truck_count": 10, "stages.hauling.cycle_min": 60}
+
+
+def full_mine():
+    return apply_overrides(load_profile(PROFILE), FULL_MINE)
+
+
 @pytest.fixture
 def profile():
-    return load_profile(PROFILE)
+    return full_mine()
 
 
 def test_stope_life_matches_the_engine_cycle(profile):

@@ -11,9 +11,17 @@ from mine_explainer.validate import apply_overrides
 PROFILE = Path(__file__).parent.parent / "profiles" / "underground_gold.yaml"
 
 
+# The demo baseline starts at one truck. These tests check how a fully equipped mine behaves.
+FULL_MINE = {"stages.hauling.truck_count": 10, "stages.hauling.cycle_min": 60}
+
+
+def full_mine():
+    return apply_overrides(load_profile(PROFILE), FULL_MINE)
+
+
 @pytest.fixture
 def profile():
-    return load_profile(PROFILE)
+    return full_mine()
 
 
 def _fleet(html):
@@ -42,7 +50,7 @@ def test_every_truck_is_hauling_queueing_or_in_the_workshop(profile):
 
 
 def test_loader_waits_when_trucks_are_the_limit_and_trucks_queue_when_loaders_are():
-    profile = load_profile(PROFILE)
+    profile = full_mine()
     assert "Loader fills the remuck bay" in scene_html(profile, run(profile))
     short = apply_overrides(profile, {"stages.loading.loader_count": 3})
     html = scene_html(short, run(short))
@@ -80,7 +88,7 @@ def test_part_full_trucks_are_flagged_only_when_trucks_are_the_limit(profile):
 
 
 def test_whole_mine_leaves_the_stope_cycle_to_the_stope_tab():
-    profile = load_profile(PROFILE)
+    profile = full_mine()
     html = scene_html(profile, run(profile))
     mine = html[html.index('id="mineView"'):html.index('id="stopeView"')]
     assert "Look inside the stopes" not in mine

@@ -163,7 +163,7 @@ stages:
       source: 'Island Gold NI 43-101 (2022): 15% to 50% by stope. Other peer mine reports plan about 15%'
       confidence: medium
       range:
-      - 0
+      - 0.05
       - 0.5
       note: Waste rock that falls in with the ore. It fills mill capacity but carries almost no gold.
     dilution_grade:
@@ -240,10 +240,10 @@ stages:
     - SAP PM
     - fuel system
     truck_count:
-      value: 10
+      value: 1
       unit: trucks
-      source: 'Scaled from peer mine NI 43-101 reports and Island Gold (2022): about one truck per 500 to
-        600 t/d'
+      source: 'Demo baseline: start with one truck and add more. Peer mines in NI 43-101 reports and Island
+        Gold (2022) run about one truck per 500 to 600 t/d on long ramp hauls'
       confidence: medium
       range:
       - 1
@@ -266,13 +266,13 @@ stages:
       - 1.1
       note: Above 1.0 means overloading, which risks very expensive failures.
     cycle_min:
-      value: 60
+      value: 20
       unit: min
-      source: 'Derived from peer mine fleets moving roughly 500 to 600 t/d per truck, which implies a round
-        trip near an hour'
+      source: 'Demo baseline: a short haul from the stopes to the shaft. Peer mine fleets moving 500 to 600
+        t/d per truck imply about an hour on long ramp hauls'
       confidence: low
       range:
-      - 10
+      - 15
       - 90
     availability:
       value: 0.85
@@ -344,7 +344,7 @@ stages:
       confidence: high
       range:
       - 0.6
-      - 0.98
+      - 0.97
 costs:
   fixed_per_day:
     value: 500000
