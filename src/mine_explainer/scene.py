@@ -3,6 +3,8 @@ import math
 from string import Template
 
 from mine_explainer.context import MineProfile
+from mine_explainer.controls import LEVER_PATHS
+from mine_explainer.formulas import formulas
 from mine_explainer.engine import Results
 from mine_explainer.stope_view import stope_view
 from mine_explainer.svgkit import bubble as _bubble
@@ -24,7 +26,7 @@ ANCHORS = {
     "development": (150, 600),
     "stoping": (700, 300),
     "hauling": (120, 365),
-    "hoisting": (950, 235),
+    "hoisting": (775, 205),
     "milling": (1055, 35),
 }
 
@@ -104,69 +106,102 @@ def _trucks(count: int, cycle_min: float, payload_fill: float) -> str:
 
 def _loader_shape(ore_anim: str = "", ore_fill: str = "#c9a94f") -> str:
     return f"""
-      <rect x="-13" y="-8" width="26" height="9" rx="2" fill="#2f80ed"/>
-      <rect x="-13" y="-13" width="8" height="5" rx="1" fill="#1f5fbf"/>
-      <path d="M13,-9 l8,0 l-2,8 l-6,0 z" fill="#1f5fbf"/>
+      <rect x="-13" y="-8" width="26" height="9" rx="2" fill="#f2b705"/>
+      <rect x="-13" y="-13" width="8" height="5" rx="1" fill="#b98900"/>
+      <path d="M13,-9 l8,0 l-2,8 l-6,0 z" fill="#b98900"/>
       <rect x="14" y="-12" width="7" height="4" fill="{ore_fill}" opacity="0">{ore_anim}</rect>
       <circle cx="-8" cy="3" r="3" fill="#33414f"/><circle cx="8" cy="3" r="3" fill="#33414f"/>"""
 
 
-def _development() -> str:
-    d = 14.0
-    osc = [round(i * 0.035, 3) for i in range(11)] + [1]
+def dev_blast_start(profile: MineProfile) -> float:
+    """Where the central blast starts in a shift's working time (shift change and meals left out)."""
+    t = profile.time
+    working = 12 - t.shift_change_hours.value / 2 - t.meal_break_hours.value / 2
+    return (working - t.blast_clearance_hours.value / 2) / working
+
+
+DEV_SECONDS = 10.0  # the development loop's length; the page clock sets where in it we are
+
+
+def _development(bs: float) -> str:
+    # One round per heading per shift, as at most mines: muck out last round's rock, bolt the new roof,
+    # drill the face, charge it, then fire it in the central blast at the end of the shift.
+    d = DEV_SECONDS
+    osc_t = [round(0.46 + i * 0.03, 3) for i in range(11)] + [1]
     boom = ";".join(["0,0" if i % 2 == 0 else "4,0" for i in range(11)] + ["0,0"])
     spark = ";".join(["1" if i % 2 == 1 else "0" for i in range(11)] + ["0"])
-    phases = [("1. Drill the face", 0, 0.35), ("2. Charge and blast", 0.35, 0.42),
-              ("3. Ventilate the smoke", 0.42, 0.52), ("4. Muck out the waste", 0.52, 0.74),
-              ("5. Bolt the roof", 0.74, 1)]
+    phases = [("1. Muck out last shift's rock", 0, 0.27), ("2. Bolt the new roof", 0.27, 0.45),
+              ("3. Drill the face", 0.45, 0.79), ("4. Charge the holes, wait for the blast", 0.79, bs),
+              ("5. Central blast. Fans clear the smoke", bs, 1)]
     captions = "\n".join(
         f'<text x="360" y="630" class="phase" opacity="0">{t}{_window(a, b, d)}</text>' for t, a, b in phases)
     bolts = "\n".join(
         f'<circle cx="{x}" cy="583" r="2.2" fill="#5b6876" opacity="0">{_window(t, 1, d)}</circle>'
-        for x, t in [(340, 0.77), (354, 0.82), (368, 0.87)])
+        for x, t in [(340, 0.32), (354, 0.37), (368, 0.42)])
+    charges = "\n".join(
+        f'<circle cx="408" cy="{y}" r="1.8" fill="#e5484d" opacity="0">{_window(0.81, bs, d)}</circle>'
+        for y in (584, 590, 596))
+    smoke = bs + 0.02
     return f"""
   <g id="g-development" class="stage">
     <path d="M230,500 L340,545 L300,590" stroke="#cfd6de" stroke-width="12" fill="none" stroke-dasharray="10 6"/>
     <rect x="296" y="583" width="114" height="14" fill="#cfd6de"/>
     <line x1="410" y1="579" x2="410" y2="601" stroke="#a9b3be" stroke-width="2"/>
-    <polygon points="393,597 410,597 410,584 401,589" fill="#9aa5b1" opacity="0">{_window(0.40, 0.70, d)}</polygon>
+    <polygon points="393,597 410,597 410,584 401,589" fill="#9aa5b1" opacity="0">{_window(0, 0.25, d)}</polygon>
     {bolts}
+    {charges}
     <g transform="translate(388,590)"><g>
-      <animateTransform attributeName="transform" type="translate" values="0,0;0,0;-85,0;-85,0;0,0;0,0"
-                        keyTimes="0;0.34;0.37;0.72;0.76;1" dur="{d}s" repeatCount="indefinite"/>
-      <rect x="-16" y="-7" width="22" height="10" rx="2" fill="#2f80ed"/>
-      <rect x="-16" y="-13" width="8" height="6" rx="1" fill="#1f5fbf"/>
+      <animateTransform attributeName="transform" type="translate" values="-85,0;-85,0;-40,0;-40,0;0,0;0,0;-85,0;-85,0"
+                        keyTimes="0;0.27;0.29;0.44;0.45;0.79;0.81;1" dur="{d}s" repeatCount="indefinite"/>
+      <rect x="-16" y="-7" width="22" height="10" rx="2" fill="#f07c1b"/>
+      <rect x="-16" y="-13" width="8" height="6" rx="1" fill="#b55a0c"/>
       <circle cx="-11" cy="4" r="2.5" fill="#33414f"/><circle cx="1" cy="4" r="2.5" fill="#33414f"/>
       <g>
-        <animateTransform attributeName="transform" type="translate" values="{boom}" keyTimes="{_times(osc)}"
+        <animateTransform attributeName="transform" type="translate" values="0,0;{boom}" keyTimes="0;{_times(osc_t)}"
                           calcMode="discrete" dur="{d}s" repeatCount="indefinite"/>
         <line x1="6" y1="-3" x2="16" y2="-3" stroke="#33414f" stroke-width="3"/>
         <circle cx="19" cy="-3" r="2.5" fill="#f5a524" opacity="0">
-          <animate attributeName="opacity" values="{spark}" keyTimes="{_times(osc)}" calcMode="discrete"
+          <animate attributeName="opacity" values="0;{spark}" keyTimes="0;{_times(osc_t)}" calcMode="discrete"
                    dur="{d}s" repeatCount="indefinite"/>
         </circle>
       </g>
     </g></g>
     <circle cx="410" cy="590" r="4" fill="#ffd166" opacity="0">
-      <animate attributeName="opacity" values="0;0;1;0;0" keyTimes="0;0.35;0.37;0.42;1" dur="{d}s" repeatCount="indefinite"/>
-      <animate attributeName="r" values="4;4;30;30;4" keyTimes="0;0.35;0.40;0.42;1" dur="{d}s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0;0;1;0;0" keyTimes="0;{bs:.4f};{bs + 0.005:.4f};{smoke:.4f};1" dur="{d}s" repeatCount="indefinite"/>
+      <animate attributeName="r" values="4;4;30;30;4" keyTimes="0;{bs:.4f};{bs + 0.01:.4f};{smoke:.4f};1" dur="{d}s" repeatCount="indefinite"/>
     </circle>
     <circle cx="400" cy="588" r="20" fill="#8e99a5" opacity="0">
-      <animate attributeName="opacity" values="0;0;0.6;0;0" keyTimes="0;0.38;0.43;0.52;1" dur="{d}s" repeatCount="indefinite"/>
-      <animate attributeName="cx" values="400;400;345;345" keyTimes="0;0.40;0.52;1" dur="{d}s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0;0;0.6;0" keyTimes="0;{bs:.4f};{smoke:.4f};1" dur="{d}s" repeatCount="indefinite"/>
+      <animate attributeName="cx" values="400;400;290" keyTimes="0;{bs:.4f};1" dur="{d}s" repeatCount="indefinite"/>
     </circle>
-    <g opacity="0">{_window(0.52, 0.74, d)}
+    <g opacity="0">{_window(0, 0.25, d)}
       <g>
         <animateTransform attributeName="transform" type="translate"
-                          values="340,590;340,590;385,590;340,590;385,590;340,590;340,590"
-                          keyTimes="0;0.52;0.57;0.62;0.67;0.72;1" dur="{d}s" repeatCount="indefinite"/>
-        <g transform="scale(0.75)">{_loader_shape(_window(0.57, 0.62, d) , "#9aa5b1")}</g>
+                          values="340,590;385,590;340,590;385,590;340,590;385,590;340,590;340,590"
+                          keyTimes="0;0.04;0.08;0.12;0.16;0.20;0.24;1" dur="{d}s" repeatCount="indefinite"/>
+        <g transform="scale(0.75)">{_loader_shape(_window(0.0, 0.25, d), "#9aa5b1")}</g>
       </g>
     </g>
-    {_bubble(410, 572, "warn", "Blast! Clear the heading", 0.35, 0.45, d)}
-    {_bubble(392, 572, "check", "Round done, +4 m", 0.90, 0.99, d)}
+    {_bubble(392, 572, "check", "Mucked and bolted, +4 m", 0.43, 0.5, d)}
     {captions}
   </g>"""
+
+
+def _stope_blasts(bs: float) -> str:
+    # The stopes charged this shift fire in the same central blast as the tunnel faces.
+    d, smoke = DEV_SECONDS, bs + 0.02
+    out = []
+    for cx, cy in ((548, 455), (640, 545)):
+        out.append(f"""
+    <circle cx="{cx}" cy="{cy}" r="4" fill="#ffd166" opacity="0">
+      <animate attributeName="opacity" values="0;0;1;0;0" keyTimes="0;{bs:.4f};{bs + 0.005:.4f};{smoke:.4f};1" dur="{d}s" repeatCount="indefinite"/>
+      <animate attributeName="r" values="4;4;34;34;4" keyTimes="0;{bs:.4f};{bs + 0.01:.4f};{smoke:.4f};1" dur="{d}s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="{cx}" cy="{cy}" r="24" fill="#8e99a5" opacity="0">
+      <animate attributeName="opacity" values="0;0;0.55;0" keyTimes="0;{bs:.4f};{smoke:.4f};1" dur="{d}s" repeatCount="indefinite"/>
+      <animate attributeName="cy" values="{cy};{cy};{cy - 60}" keyTimes="0;{bs:.4f};1" dur="{d}s" repeatCount="indefinite"/>
+    </circle>""")
+    return "".join(out)
 
 
 def _truck_parked(x: float, extra: str = "") -> str:
@@ -190,9 +225,10 @@ def _workshop(down: int, trucks_total: int, uptime: float) -> str:
         for i in range(min(down, 4)))
     return f"""
   <g class="stage" data-stage="hauling" data-show="hauling" style="cursor:pointer">
-    <rect x="34" y="438" width="196" height="58" rx="6" fill="#e4e9ee" stroke="#c3cbd4" stroke-dasharray="4 3"/>
+    <polygon points="30,440 132,424 234,440" fill="#c3cbd4"/>
+    <rect x="34" y="440" width="196" height="58" fill="#e4e9ee" stroke="#9aa7b4"/>
     <text x="132" y="452" class="lbl" style="font-weight:600">&#128295; Workshop: {down} of {trucks_total} trucks in repair</text>
-    <text x="132" y="489" class="lbl">{uptime:.0%} truck uptime</text>
+    <text x="132" y="491" class="lbl">In for repair or service · {uptime:.0%} uptime</text>
     {trucks}
   </g>"""
 
@@ -201,39 +237,66 @@ def _loading(cycle_min: float, passes: int, payload_fill: float, bottleneck: str
              idle_trucks: int, loaders_short: bool) -> str:
     d = max(4.0, cycle_min * 0.8)
     n = max(1, passes)
+    # When trucks are the bottleneck the loading spot sits empty for a pass after each truck leaves,
+    # and the loader waits there with a full bucket.
+    wait = bottleneck == "hauling"
+    slots = n + (1 if wait else 0)
+    T = slots * d
     full = 6 * min(payload_fill, 1.1)
-    heights = ";".join(f"{full * k / n:.2f}" for k in range(1, n + 1))
-    ys = ";".join(f"{-6 - full * k / n:.2f}" for k in range(1, n + 1))
-    fill_times = _times([k / n for k in range(n)])
-    swap = f"{(n - 0.6) / n:.3f};{(n - 0.3) / n:.3f}"
+    dumps = [(k + 0.5) / slots for k in range(n)]
+    heights = ";".join(["0"] + [f"{full * (k + 1) / n:.2f}" for k in range(n)])
+    ys = ";".join(["-6"] + [f"{-6 - full * (k + 1) / n:.2f}" for k in range(n)])
+    gone = (n - 0.2) / slots
     bed = f"""
       <g>
-        <animate attributeName="opacity" values="1;0;1" keyTimes="0;{swap}" calcMode="discrete"
-                 dur="{n * d:.2f}s" begin="{0.5 * d:.2f}s" repeatCount="indefinite"/>
         <rect x="-14" y="-12" width="21" height="6" fill="none" stroke="#7d8a97" stroke-dasharray="2 1.5"/>
         <rect x="-14" y="-6" width="21" height="0" fill="#c9a94f">
-          <animate attributeName="height" values="{heights}" keyTimes="{fill_times}" calcMode="discrete"
-                   dur="{n * d:.2f}s" begin="{0.5 * d:.2f}s" repeatCount="indefinite"/>
-          <animate attributeName="y" values="{ys}" keyTimes="{fill_times}" calcMode="discrete"
-                   dur="{n * d:.2f}s" begin="{0.5 * d:.2f}s" repeatCount="indefinite"/>
+          <animate attributeName="height" values="{heights}" keyTimes="0;{_times(dumps)}" calcMode="discrete"
+                   dur="{T:.2f}s" repeatCount="indefinite"/>
+          <animate attributeName="y" values="{ys}" keyTimes="0;{_times(dumps)}" calcMode="discrete"
+                   dur="{T:.2f}s" repeatCount="indefinite"/>
         </rect>
       </g>"""
-    parts = [_truck_parked(470, bed)]
-    leave = ((n - 1) / n + 0.02, (n - 0.65) / n)
+    parts = [f'<g>{_window(0, gone, T)}{_truck_parked(470, bed)}</g>']
+    leave = ((n - 0.5) / slots + 0.01, gone)
     if payload_fill < 0.95:
-        parts.append(_bubble(468, 488, "warn", f"Leaving {payload_fill:.0%} full", *leave, n * d, 0.5 * d))
+        parts.append(_bubble(468, 488, "warn", f"Leaving {payload_fill:.0%} full", *leave, T))
     else:
-        parts.append(_bubble(468, 488, "check", f"Full load, {payload_fill:.0%}", *leave, n * d, 0.5 * d))
+        parts.append(_bubble(468, 488, "check", f"Full load, {payload_fill:.0%}", *leave, T))
     # Trucks the mine doesn't need right now sit in line here, so the queue is the spare hauling capacity.
     shown = min(idle_trucks, 5)
     parts += [f'<g class="truck-parked">{_truck_parked(437 - 33 * i)}</g>' for i in range(shown)]
     if idle_trucks:
         more = f" (+{idle_trucks - shown} more)" if idle_trucks > shown else ""
-        why = "loaders" if loaders_short else "the rest of the mine"
+        why = ("loaders can't fill them any faster" if loaders_short
+               else "the rest of the mine can't take more ore")
         parts.append(f'<text x="{437 - 16.5 * (shown - 1):.0f}" y="524" class="phase">'
-                     f'{idle_trucks} trucks queueing, waiting on {why}{more}</text>')
-    if bottleneck == "hauling":
-        parts.append(_bubble(585, 488, "pause", "Waiting on trucks", 0.86, 0.995, d))
+                     f'{idle_trucks} spare trucks parked{more}. Nothing to haul: {why}</text>')
+    if wait:
+        parts.append(_bubble(530, 488, "pause", "No truck. Loader waits", (n + 0.15) / slots, (n + 0.85) / slots, T))
+
+    # The loader's trips: out to the truck and back for each bucket, then (if waiting) a full bucket held.
+    xs, kt, flip, flip_t, ore = [], [], [], [], []
+    for k in range(slots):
+        a = k / slots
+        at = lambda f: a + f / slots
+        if k < n:
+            xs += ["585,500", "585,500", "500,500", "500,500", "585,500"]
+            kt += [at(0), at(0.15), at(0.45), at(0.55), at(0.85)]
+            flip += ["1,1", "-1,1", "1,1"]
+            flip_t += [at(0), at(0.15), at(0.55)]
+            ore += [(at(0.12), at(0.5))]
+        else:
+            xs += ["585,500", "530,500", "530,500"]
+            kt += [at(0), at(0.3), at(0.85)]
+            flip += ["1,1", "-1,1", "1,1"]
+            flip_t += [at(0), at(0.05), at(0.85)]
+            ore += [(at(0), 1.0)]
+    xs.append("585,500")
+    kt.append(1)
+    bucket = "".join(
+        f'<rect x="14" y="-12" width="7" height="4" fill="#c9a94f" opacity="0">{_window(a, b, T)}</rect>'
+        for a, b in ore)
     return f"""
   <g class="stage" data-stage="stoping">
     <ellipse cx="614" cy="500" rx="14" ry="6" fill="#b8963d">
@@ -243,19 +306,19 @@ def _loading(cycle_min: float, passes: int, payload_fill: float, bottleneck: str
     {"".join(parts)}
     <g>
       <animateTransform attributeName="transform" type="translate"
-                        values="585,500;585,500;500,500;500,500;585,500;585,500"
-                        keyTimes="0;0.15;0.45;0.55;0.85;1" dur="{d:.2f}s" repeatCount="indefinite"/>
+                        values="{";".join(xs)}" keyTimes="{_times(kt)}" dur="{T:.2f}s" repeatCount="indefinite"/>
       <g>
-        <animateTransform attributeName="transform" type="scale" values="1,1;-1,1;1,1" keyTimes="0;0.15;0.55"
-                          calcMode="discrete" dur="{d:.2f}s" repeatCount="indefinite"/>
-        {_loader_shape(_window(0.12, 0.5, d))}
+        <animateTransform attributeName="transform" type="scale" values="{";".join(flip)}" keyTimes="{_times(flip_t)}"
+                          calcMode="discrete" dur="{T:.2f}s" repeatCount="indefinite"/>
+        {_loader_shape()}
+        {bucket}
       </g>
     </g>
   </g>"""
 
 
 SVG = Template("""
-<svg viewBox="0 0 1200 640" xmlns="http://www.w3.org/2000/svg">
+<svg class="scene" viewBox="0 0 1200 640" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <linearGradient id="rock" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#eceff3"/><stop offset="1" stop-color="#d6dce3"/>
@@ -275,7 +338,7 @@ SVG = Template("""
     </filter>
   </defs>
 
-  <rect width="1200" height="140" fill="#f7f8fa"/>
+  <rect id="sky" width="1200" height="140" fill="#f7f8fa"/>
   <rect y="140" width="1200" height="500" fill="url(#rock)"/>
   <path d="M0 250 Q300 235 600 255 T1200 245 M0 380 Q350 395 700 375 T1200 390 M0 520 Q400 505 800 525 T1200 515"
         stroke="#d0d7df" fill="none"/>
@@ -283,8 +346,6 @@ SVG = Template("""
 
   <polygon points="442,180 612,180 788,620 618,620" fill="#f6ecd0" stroke="#e5d6a6"/>
   <text x="520" y="200" class="lbl" fill="#a88a3a">ore body</text>
-
-  $development
 
   <g id="g-hauling" class="stage">
     <polyline points="230,140 340,185 230,230 340,275 230,320 340,365 230,410 340,455 230,500"
@@ -340,6 +401,11 @@ SVG = Template("""
   </g>
 
   $extras
+  <g style="font-size:10.5px;fill:#4a5866">
+    <rect x="520" y="618" width="16" height="8" rx="2" fill="#2f80ed"/><text x="540" y="626">Haul truck</text>
+    <rect x="610" y="618" width="16" height="8" rx="2" fill="#f2b705"/><text x="630" y="626">Loader</text>
+    <rect x="684" y="618" width="16" height="8" rx="2" fill="#f07c1b"/><text x="704" y="626">Drill rig</text>
+  </g>
 
   <g>
     <circle cx="$bx" cy="$by" r="16" fill="none" stroke="#e5484d" stroke-width="3">
@@ -379,6 +445,17 @@ PAGE = Template("""
          letter-spacing: 0.04em; border: 1.5px solid #2fb170; color: #2fb170; border-radius: 3px; }
   .tag.red { border-color: #e5484d; color: #e5484d; }
   .owner { font-size: 11.5px; color: #6b7785; margin-top: 10px; line-height: 1.4; }
+  .fxs { margin-top: 10px; padding-top: 8px; border-top: 1px dashed #dde3ea; }
+  .fx { font-size: 11px; line-height: 1.9; color: #1b2a3a; margin-bottom: 4px; }
+  .fxt { font-weight: 700; font-size: 11.5px; line-height: 1.3; }
+  .fx .op { color: #6b7785; margin: 0 2px; }
+  .c { display: inline-block; border-radius: 5px; padding: 0 5px; line-height: 1.35; vertical-align: middle;
+       font-size: 11px; }
+  .c small { display: block; font-size: 8.5px; opacity: 0.85; }
+  .c.lv { background: #2f80ed; color: #fff; }
+  .c.as { background: #eef1f4; border: 1px solid #d3d9e0; }
+  .c.dv { background: #fff; border: 1px dashed #9aa7b4; }
+  .fxkey { font-size: 10.5px; color: #6b7785; }
   .controls { position: absolute; left: 14px; top: 12px; display: flex; gap: 6px; }
   .controls button { border: 1px solid #c3cbd4; background: #fff; border-radius: 8px; padding: 5px 10px;
                      font-size: 12px; cursor: pointer; color: #1b2a3a; }
@@ -388,13 +465,24 @@ PAGE = Template("""
   .clock b { font-variant-numeric: tabular-nums; }
   .clock small { display: block; color: #6b7785; font-size: 10.5px; }
   .clock.pause { border-color: #f5a524; background: #fff8e8; }
-  .daybar { position: relative; height: 10px; margin: 6px 0 3px; border-radius: 3px; background: #cfe0f8;
-            overflow: hidden; width: 300px; }
-  .daybar span { position: absolute; top: 0; height: 100%; background: #f5a524; }
+  .daybar { position: relative; height: 10px; margin: 20px 0 3px; border-radius: 3px; width: 300px; }
+  .daybar { background: linear-gradient(90deg, #fbe7a6 0 50%, #33476b 50% 100%); overflow: visible; }
+  .daybar span { position: absolute; top: 0; height: 100%; background: #9aa7b4; }
+  .daybar span.meal { background: #f5a524; }
+  .daybar span.blast { background: #e5484d; top: -3px; height: 16px; border-radius: 2px; }
+  .daybar b.boom { position: absolute; top: -17px; font-size: 11px; transform: translateX(-50%); }
+  .daylegend { display: flex; flex-wrap: wrap; gap: 2px 9px; width: 300px; font-size: 10.5px; color: #4a5866; margin-top: 3px; }
+  .daylegend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 3px; vertical-align: -1px; }
+  .clock.blast { border-color: #e5484d; background: #fff0f0; }
+  #sky { transition: fill 0.8s; }
+  #mineView.night #sky { fill: #2c3e5c; }
   .daybar i { position: absolute; top: 0; width: 3px; height: 100%; background: #1b2a3a; }
-  .dayleg { display: flex; justify-content: space-between; width: 300px; font-size: 10.5px; color: #6b7785; }
+  .dayleg { display: flex; justify-content: space-between; width: 300px; font-size: 10px; color: #6b7785; }
   #mineView svg { transition: opacity 0.3s; }
   #mineView.dim svg { opacity: 0.4; }
+  #mineView.blasting svg.ov { opacity: 1; }
+  svg.ov { position: absolute; left: 0; top: 0; pointer-events: none; }
+  svg.ov .stage { pointer-events: auto; }
   .daybar { cursor: pointer; }
   .note { position: absolute; transform: translate(-50%, -100%); background: #1b2a3a; color: #fff;
           font-size: 12px; padding: 5px 10px; border-radius: 8px; white-space: nowrap; pointer-events: none;
@@ -429,7 +517,8 @@ PAGE = Template("""
   .link { margin-top: 10px; border: 0; background: none; padding: 0; color: #2f80ed; font-weight: 600;
           font-size: 12.5px; cursor: pointer; }
   .sv-panel { position: absolute; right: 1.5%; top: 9%; width: 30%; background: #fff; border-radius: 12px;
-              padding: 14px 16px; box-shadow: 0 8px 28px rgba(20,30,50,0.14); font-size: 12px; color: #4a5866; }
+              padding: 12px 16px; box-shadow: 0 8px 28px rgba(20,30,50,0.14); font-size: 12px; color: #4a5866;
+              max-height: 88%; overflow-y: auto; }
   .sv-panel h3 { margin: 0 0 8px; font-size: 16px; color: #1b2a3a; }
   .sv-stats { display: flex; gap: 8px; margin-bottom: 8px; }
   .sv-stats div { flex: 1; background: #f3f6f9; border-radius: 8px; padding: 6px 8px; }
@@ -465,6 +554,7 @@ PAGE = Template("""
 <div class="wrap" id="wrap">
   <div class="view" id="mineView">
     $svg
+    <svg class="ov" id="devSvg" viewBox="0 0 1200 640" xmlns="http://www.w3.org/2000/svg">$development</svg>
     $pills
     <div class="card" id="card"></div>
     <div class="clock" id="clock"></div>
@@ -498,7 +588,8 @@ PAGE = Template("""
     const bar = s.util === null ? '' : '<div class="bar"><div style="width:' + Math.min(s.util, 100) + '%"></div></div>';
     card.innerHTML = '<h3>' + s.label + '</h3><p>' + s.explain + '</p>' +
       s.rows.map(r => '<div class="row"><span>' + r[0] + '</span><b>' + r[1] + '</b></div>').join('') +
-      bar + tag + '<div class="owner">' + s.owner + '<br>Data: ' + s.systems + '</div>' +
+      bar + tag + '<div class="fxs">' + s.fx + '<div class="fxkey"><span class="c lv">blue</span> = your sliders</div></div>' +
+      '<div class="owner">' + s.owner + '<br>Data: ' + s.systems + '</div>' +
       (key === "stoping" ? '<button class="link" data-goto="stopeView">Look inside the stopes &#8250;</button>' : '');
     idx = ORDER.indexOf(key);
   }
@@ -531,10 +622,15 @@ PAGE = Template("""
   const clock = document.getElementById("clock");
   const worked = 24 - DATA.day.events.reduce((a, e) => a + e.to - e.from, 0);
   const SPEEDS = [["Slow", DATA.day.seconds * 2.5], ["Normal", DATA.day.seconds], ["Fast", DATA.day.seconds / 3]];
+  const kindOf = e => e.label.startsWith("Central blast") ? "blast" : e.label.startsWith("Meal") ? "meal" : "change";
   clock.innerHTML = '<div id="clockTxt"></div><div class="daybar" id="daybar">' +
-    DATA.day.events.map(e => '<span style="left:' + (e.from / 24 * 100) + '%;width:' + ((e.to - e.from) / 24 * 100) + '%"></span>').join("") +
-    '<i id="dayMark"></i></div><div class="poured" id="poured"></div><div class="dayleg"><span>06:00</span><span>Working ' + worked.toFixed(1).replace(".0", "") +
-    ' of 24 h &#183; orange = stopped</span><span>06:00</span></div>' +
+    DATA.day.events.map(e => '<span class="' + kindOf(e) + '" style="left:' + (e.from / 24 * 100) + '%;width:' + ((e.to - e.from) / 24 * 100) + '%"></span>' +
+      (kindOf(e) === "blast" ? '<b class="boom" style="left:' + ((e.from + e.to) / 48 * 100) + '%">&#128165;</b>' : "")).join("") +
+    '<i id="dayMark"></i></div><div class="dayleg"><span>06:00</span><span>18:00</span><span>06:00</span></div>' +
+    '<div class="daylegend"><span><i style="background:#fbe7a6"></i>Day shift</span><span><i style="background:#33476b"></i>Night shift</span>' +
+    '<span><i style="background:#9aa7b4"></i>Shift change</span><span><i style="background:#f5a524"></i>Meal</span>' +
+    '<span><i style="background:#e5484d"></i>Central blast</span></div>' +
+    '<div class="poured" id="poured"></div><small>Machines work <b>' + worked.toFixed(1).replace(".0", "") + ' of 24 h</b>. The rest is stops.</small>' +
     '<div class="daybtns"><button id="dayPP">&#10074;&#10074;</button><button id="dayBack" title="Previous stop">&#8249; Back</button>' +
     '<button id="dayNext" title="Next stop">Next &#8250;</button><span class="sp">' +
     SPEEDS.map(([n, sec], i) => '<button data-sec="' + sec + '"' + (i === 1 ? ' class="on"' : '') + '>' + n + '</button>').join("") +
@@ -568,14 +664,18 @@ PAGE = Template("""
     const h = clk.h;
     const ev = DATA.day.events.find(e => h >= e.from && h < e.to);
     const hh = Math.floor((6 + h) % 24), mm = Math.floor((h % 1) * 60);
-    const shift = h < 12 ? "Day shift" : "Night shift";
+    const shift = h < 12 ? "&#9728;&#65039; Day shift" : "&#127769; Night shift";
+    mineView.classList.toggle("night", h >= 12);
     const paused = (!!ev || !clk.playing) && mineView.style.display !== "none";
     if (paused !== mineView.classList.contains("paused")) {
       mineView.classList.toggle("paused", paused);
       paused ? mineSvg.pauseAnimations() : mineSvg.unpauseAnimations();
     }
     mineView.classList.toggle("dim", !!ev);
+    mineView.classList.toggle("blasting", !!ev && ev.label.startsWith("Central blast"));
+    devTick(h);
     clock.classList.toggle("pause", !!ev);
+    clock.classList.toggle("blast", !!ev && kindOf(ev) === "blast");
     clockTxt.innerHTML = "&#128336; <b>" + String(hh).padStart(2, "0") + ":" + String(mm).padStart(2, "0") +
       "</b> " + shift + " &#183; " + (ev ? "<b>" + ev.label + "</b>" : "working");
     dayMark.style.left = (h / 24 * 100).toFixed(2) + "%";
@@ -585,6 +685,21 @@ PAGE = Template("""
     poured.innerHTML = "&#129351; Poured today: <b>" + Math.round(oz).toLocaleString() + " oz</b> &#183; " + cash(oz * DATA.gold.price);
   }
   const poured = document.getElementById("poured");
+  // The development face runs one round per shift on the page clock, so its blast lands in the
+  // central blast window. Shift change and meals freeze it; the blast window itself plays.
+  const devSvg = document.getElementById("devSvg");
+  devSvg.pauseAnimations();
+  function devTick(h) {
+    const s0 = h < 12 ? 0 : 12, end = s0 + 12;
+    let idleSoFar = 0, idle = 0;
+    DATA.day.events.forEach(e => {
+      if (e.from < s0 || e.from >= end || e.label.startsWith("Central blast")) return;
+      idle += e.to - e.from;
+      idleSoFar += Math.max(0, Math.min(h, e.to) - e.from);
+    });
+    const w = Math.min(Math.max((h - s0 - idleSoFar) / (12 - idle), 0), 0.9999);
+    devSvg.setCurrentTime(w * DATA.devSeconds);
+  }
   // Notifications pop up where things happen: stops during the day win, otherwise they take turns.
   const note = document.getElementById("note");
   let noteI = 0, noteAt = -1e9, noteEv = null;
@@ -620,6 +735,8 @@ PAGE = Template("""
     tip.style.top = Math.min(y, box.height - 60) + "px";
   });
   mineSvg.addEventListener("mouseleave", () => tip.style.display = "none");
+  devSvg.addEventListener("mousemove", e => mineSvg.dispatchEvent(new MouseEvent("mousemove", e)));
+  devSvg.addEventListener("mouseleave", () => tip.style.display = "none");
 
   // Inside the stopes: the grid's animations stay paused and we set its clock ourselves,
   // so play, pause, scrubbing and speed all work.
@@ -633,16 +750,16 @@ PAGE = Template("""
   }
   const TEXT = {
     Drill: "Long holes drilled down from above.",
-    Blast: "Holes fired. Everyone out.",
-    Muck: "Remote loaders pull the ore out from below. All stopes share " + SV.loadersOre + " loaders, so fewer loaders means slower mucking.",
+    Fire: "This round's rings of holes went off in the mine's central blast at the end of a shift. Everyone was out of the mine.",
+    Muck: "Remote loaders pull the broken ore out from below before the next round fires. All stopes share " + SV.loadersOre + " loaders, so fewer loaders means slower mucking.",
     Scan: "A laser maps the empty hole. Anything bigger than planned is waste rock that fell in from the walls (" +
           SV.dilution + "% here). It rode the trucks and went through the mill with no gold in it, so the scan tells the " +
           "crew how to blast the next stope better.",
     Fill: "Paste pumped in from above.",
     Cure: "Paste hardens so the next stope can go beside it.",
   };
-  const VERB = { Drill: "Drilling", Blast: "Blasting", Muck: "Mucking", Scan: "Scanning", Fill: "Filling", Cure: "Curing" };
-  const NB_FILL = { NoTunnel: "#f1e3b8", Waiting: "#f1e3b8", Drill: "#f1e3b8", Blast: "url(#cu-rubble)",
+  const VERB = { Drill: "Drilling", Muck: "Blasting and mucking", Scan: "Scanning", Fill: "Filling", Cure: "Curing" };
+  const NB_FILL = { NoTunnel: "#f1e3b8", Waiting: "#f1e3b8", Drill: "#f1e3b8",
                     Muck: "url(#cu-rubble)", Scan: "#cfe0f8", Fill: "#b8c5d2", Cure: "url(#cu-hatch)", Done: "#b8c5d2" };
 
   function bstate(i, day) {
@@ -650,8 +767,26 @@ PAGE = Template("""
     if (day < b[6]) return { name: "NoTunnel" };
     if (day < b[5]) return { name: "Waiting" };
     let t = day - b[5];
-    for (const [n, d] of SV.phases) { if (t < d) return { name: n, k: t, d: d, prog: t / d }; t -= d; }
+    for (const [n, d] of SV.phases) {
+      if (t < d) {
+        const s = { name: n, k: t, d: d, prog: t / d };
+        if (n === "Muck") {
+          // The stope is fired in rounds spread across this phase, a slice at a time.
+          const rounds = b[8], len = d / rounds;
+          s.round = Math.min(Math.floor(t / len), rounds - 1);
+          s.rounds = rounds;
+          s.sinceFire = t - s.round * len;
+          s.blasted = (s.round + 1) / rounds;
+        }
+        return s;
+      }
+      t -= d;
+    }
     return { name: "Done" };
+  }
+  function roundDays(b) {
+    const first = b[5] + SV.phases[0][1], len = SV.phases[1][1] / b[8];
+    return Array.from({ length: b[8] }, (_, k) => first + k * len);
   }
   function neighbours(i) {
     const b = SV.blocks[i];
@@ -681,6 +816,8 @@ PAGE = Template("""
     else if (waitingOnNb) what = "<b>Waiting on its neighbours.</b> Their paste cures on day " + Math.ceil(cured) + ".";
     else if (s.name === "Waiting") what = "<b>Ready.</b> Its turn comes on day " + Math.ceil(b[5]) + ".";
     else if (s.name === "Done") what = "<b>Done.</b> Mined, filled and cured.";
+    else if (s.name === "Muck") what = "<b>Round " + (s.round + 1) + " of " + s.rounds + (s.sinceFire < 1 ? " fired" : ", mucking") +
+      ".</b> " + (s.sinceFire < 1 ? TEXT.Fire : TEXT.Muck);
     else what = "<b>" + VERB[s.name] + (s.d > 1 ? " &#183; day " + (Math.floor(s.k) + 1) + " of " + Math.round(s.d) : "") + ".</b> " + TEXT[s.name];
     byId("sv-what").innerHTML = what;
 
@@ -688,29 +825,36 @@ PAGE = Template("""
     const mined = ["Muck", "Scan", "Fill", "Cure", "Done"].includes(n);
     vis("cu-ore", true);
     vis("cu-void", mined);
-    vis("cu-rub", n === "Blast" || n === "Muck");
-    const rub = n === "Muck" ? h * (1 - prog) : h;
-    attr("cu-rub", { y: top + h - rub, height: rub });
+    // Rounds break the stope a slice at a time; the empty part trails the broken part as loaders muck it.
+    const firing = n === "Muck";
+    const blasted = firing ? s.blasted : 0, mucked = firing ? Math.min(prog, blasted) : 1;
+    attr("cu-void", { width: 60 * mucked });
+    vis("cu-rub", firing);
+    attr("cu-rub", { x: 130 + 60 * mucked, width: Math.max(60 * (blasted - mucked), 0) });
     const paste = n === "Fill" ? h * prog : (n === "Cure" || n === "Done") ? h : 0;
     attr("cu-paste", { y: top + h - paste, height: paste });
     vis("cu-cure", n === "Cure");
-    vis("cu-holes", n === "Drill" || n === "Blast");
+    vis("cu-holes", n === "Drill" || firing);
     // The rig drills the holes one after another, moving along the drill level.
     const holes = [...byId("cu-holes").querySelectorAll("line")];
     const at = n === "Drill" ? prog * holes.length : holes.length;
     const cur = Math.min(Math.floor(at), holes.length - 1);
-    holes.forEach((l, k) => l.setAttribute("y2", top + h * Math.min(Math.max(at - k, 0), 1)));
+    holes.forEach((l, k) => {
+      l.setAttribute("y2", top + h * Math.min(Math.max(at - k, 0), 1));
+      l.style.display = (+l.getAttribute("x1") - 130) / 60 < blasted ? "none" : "";
+    });
     const rodEnd = top + h * Math.min(Math.max(at - cur, 0), 1);
     attr("cu-rig", { transform: "translate(" + holes[cur].getAttribute("x1") + ",0)" });
     attr("cu-rod", { y2: rodEnd }); attr("cu-bit", { cy: rodEnd });
     vis("cu-rig", n === "Drill");
-    vis("cu-flash", n === "Blast");
-    byId("cu-flash").setAttribute("opacity", n === "Blast" ? 0.85 * (1 - prog) : 0);
+    const flash = firing && s.sinceFire < 1;
+    vis("cu-flash", flash);
+    if (flash) attr("cu-flash", { cx: 130 + 60 * (s.round + 0.5) / s.rounds, opacity: 0.85 * (1 - s.sinceFire) });
     vis("cu-scan", n === "Scan"); vis("cu-scanlbl", n === "Scan");
     vis("cu-pipe", n === "Fill");
     attr("cu-pipe", { y2: top + h - paste });
     vis("cu-ld", n === "Muck");
-    const LBL = { NoTunnel: "Ore", Waiting: "Ore", Drill: "Ore", Blast: "Blast!", Muck: "Broken ore",
+    const LBL = { NoTunnel: "Ore", Waiting: "Ore", Drill: "Ore", Muck: flash ? "Blast!" : "Broken ore",
                   Scan: "Laser scan", Fill: "Paste", Cure: "Paste hardening", Done: "Solid paste" };
     byId("cu-lbl").textContent = LBL[n];
     vis("cu-pipelbl", n === "Fill");
@@ -746,8 +890,9 @@ PAGE = Template("""
         if (best >= 0) sv.sel = best;
       }
     }
-    let active = 0, ore = 0, mucking = 0;
+    let active = 0, ore = 0, mucking = 0, fired = 0;
     SV.blocks.forEach(b => {
+      if (roundDays(b).some(r => day >= r && day < r + 1)) fired++;
       if (day >= b[5] && day < b[5] + SV.cycle) active++;
       ore += SV.tonnes * Math.min(Math.max((day - b[5] - SV.muckStart) / SV.muckDays, 0), 1);
       if (day >= b[5] + SV.muckStart && day < b[5] + SV.muckStart + SV.muckDays) mucking++;
@@ -756,7 +901,7 @@ PAGE = Template("""
     byId("sv-range").value = day;
     byId("sv-stats").innerHTML = "<b>" + active + "</b> of " + SV.active + " stopes busy &#183; <b>" +
       Math.round(ore / 1000).toLocaleString() + "k t</b> mucked<br><b>" + mucking + "</b> being mucked, sharing <b>" +
-      SV.loadersOre + "</b> loaders";
+      SV.loadersOre + "</b> loaders<br>&#128165; Today's blasts: <b>" + (fired ? fired + " stope" + (fired > 1 ? "s" : "") : "tunnel faces only") + "</b>";
     drawStope(day);
   }
 
@@ -839,7 +984,8 @@ def _day(profile: MineProfile) -> dict:
         events += [
             {"from": start, "to": start + sc, "label": "Shift change: crews travel underground and hand over. Machines sit idle"},
             {"from": start + 6 - meal / 2, "to": start + 6 + meal / 2, "label": "Meal break"},
-            {"from": start + 12 - blast, "to": start + 12, "label": "Blasting: everyone out until the smoke clears"},
+            {"from": start + 12 - blast, "to": start + 12,
+             "label": "Central blast: everyone out of the mine until the air clears"},
         ]
     return {"seconds": DAY_SECONDS, "events": [e for e in events if e["to"] > e["from"]]}
 
@@ -848,7 +994,7 @@ def _day(profile: MineProfile) -> dict:
 BACKLOG = {
     "development": (390, 555, "&#9935;&#65039; New ore isn't being opened fast enough"),
     "stoping": (700, 520, "&#128165; Loaders waiting for blasted ore"),
-    "hauling": (600, 470, "&#128666; Ore waiting here for a truck"),
+    "hauling": (285, 300, "&#128666; Every truck is busy. Broken ore waits at the stopes"),
     "hoisting": (850, 300, "&#127959;&#65039; Ore queuing for the hoist"),
     "milling": (1080, 175, "&#9881;&#65039; Stockpile growing. The mill can't keep up"),
 }
@@ -864,7 +1010,8 @@ def _notes(profile: MineProfile, r: Results, down: int) -> dict:
     events = {
         "Shift change": {"x": 400, "y": 225, "text": "&#128119; Shift change. Crews heading underground"},
         "Meal break": {"x": 400, "y": 225, "text": "&#127869;&#65039; Meal break. Machines idle"},
-        "Blasting": {"x": 760, "y": 410, "text": "&#128165; Blasting! Everyone out until the smoke clears"},
+        "Central blast": {"x": 600, "y": 262,
+                          "text": "&#128165; Central blast: tunnel faces and stopes fire together. Everyone is out of the mine"},
     }
     return {"cycle": cycle, "events": events}
 
@@ -917,6 +1064,33 @@ def stage_status(key: str, res, profile: MineProfile, short: bool = False) -> st
     return f"{res.utilization:.0%} busy"
 
 
+CARD_FX = {
+    "development": ["Ore that development opens up"],
+    "stoping": ["What the stopes allow", "What the loaders allow"],
+    "hauling": ["What the trucks allow"],
+    "hoisting": ["What the hoist allows"],
+    "milling": ["What the mill allows"],
+}
+
+
+def _card_formulas(profile: MineProfile, r: Results) -> dict:
+    by_title = {f.title: f for f in formulas(profile, r)}
+    return {k: [(by_title[t], LEVER_PATHS) for t in titles] for k, titles in CARD_FX.items()}
+
+
+def _fx(item) -> str:
+    f, levers = item
+    chips = []
+    for part in f.parts:
+        if isinstance(part, str):
+            chips.append(f'<span class="op">{part}</span>')
+        else:
+            cls = "lv" if part.path in levers else ("dv" if part.path is None else "as")
+            chips.append(f'<span class="c {cls}"><small>{part.label}</small>{part.text}</span>')
+    return (f'<div class="fx"><div class="fxt">{f.title}</div>{"".join(chips)}'
+            f'<span class="op">=</span><b>{f.result}</b></div>')
+
+
 def _t(x: float) -> str:
     return f"{round(x, -2):,.0f} t/day"
 
@@ -932,6 +1106,7 @@ def scene_html(profile: MineProfile, r: Results) -> str:
     available = trucks - down
     moving = min(available, math.ceil(available * by_key["hauling"].utilization - 1e-9))
     stages = {}
+    card_fx = _card_formulas(profile, r)
     for key in ORDER:
         stage = getattr(s, key)
         res = by_key[key]
@@ -951,16 +1126,17 @@ def scene_html(profile: MineProfile, r: Results) -> str:
         else:
             rows = [flow]
         util, tag = round(res.utilization * 100), stage_status(key, res, profile).upper()
+        fx = "".join(_fx(f) for f in card_fx[key])
         stages[key] = {
             "label": stage.label, "explain": EXPLAIN[key], "rows": rows, "util": util, "tag": tag,
-            "owner": f"Owner: {stage.owner}", "systems": ", ".join(stage.data_systems),
+            "owner": f"Owner: {stage.owner}", "systems": ", ".join(stage.data_systems), "fx": fx,
         }
 
     pills = []
-    for key in ORDER:
+    for i, key in enumerate(ORDER, 1):
         x, y = ANCHORS[key]
         cls = "pill bottleneck" if key == r.bottleneck else "pill"
-        text = stages[key]["label"] + " · " + spare(by_key[key], r.ore_milled_t)
+        text = f"{i}. " + stages[key]["label"] + " · " + spare(by_key[key], r.ore_milled_t)
         pills.append(f'<button class="{cls}" data-key="{key}" '
                      f'style="left:{x / 12:.2f}%;top:{y / 6.4:.2f}%">{text}</button>')
 
@@ -974,17 +1150,18 @@ def scene_html(profile: MineProfile, r: Results) -> str:
         stopes=_stoping_area(int(s.stoping.active_stopes.value),
                              s.stoping.active_stopes.value * by_key["stoping"].utilization),
         bx=bx, by=by, hoist_dur=speed("hoisting", 6.0), mill_dur=speed("milling", 2.5),
-        extras=_bubble(1138, 112, "gold", f"{r.oz_recovered_per_day:,.0f} oz today", 0.15, 0.55, 8.0), development=_development(),
+        extras=_bubble(1138, 112, "gold", f"{r.oz_recovered_per_day:,.0f} oz today", 0.15, 0.55, 8.0), 
         loading=_loading(s.loading.cycle_min.value, passes, s.hauling.payload_fill.value, r.bottleneck,
                          available - moving, m.limited_by == "loaders" and r.bottleneck == "stoping"),
         workshop=_workshop(down, int(s.hauling.truck_count.value), s.hauling.availability.value),
     )
     stope_html, stope_data = stope_view(profile, r)
+    bs = dev_blast_start(profile)
     return PAGE.substitute(
-        svg=svg, pills="\n".join(pills), stopeview=stope_html,
+        svg=svg, development=_development(bs) + _stope_blasts(bs), pills="\n".join(pills), stopeview=stope_html,
         stopetag='<span class="tabtag"></span>' if r.bottleneck == "stoping" else "", stopedata=json.dumps(stope_data),
         data=json.dumps({"stages": stages, "bottleneck": r.bottleneck, "day": _day(profile),
-                         "tips": _tips(profile, r, down),
+                         "tips": _tips(profile, r, down), "devSeconds": DEV_SECONDS,
                          "notes": _notes(profile, r, down),
                          "gold": {"ozDay": r.oz_recovered_per_day, "price": profile.market.gold_price_per_oz.value}}),
         order=json.dumps(ORDER),

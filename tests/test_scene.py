@@ -43,11 +43,11 @@ def test_every_truck_is_hauling_queueing_or_in_the_workshop(profile):
 
 def test_loader_waits_when_trucks_are_the_limit_and_trucks_queue_when_loaders_are():
     profile = load_profile(PROFILE)
-    assert "Waiting on trucks" in scene_html(profile, run(profile))
+    assert "No truck. Loader waits" in scene_html(profile, run(profile))
     short = apply_overrides(profile, {"stages.loading.loader_count": 3})
     html = scene_html(short, run(short))
-    assert "waiting on loaders" in html
-    assert "Waiting on trucks" not in html
+    assert "loaders can't fill them any faster" in html
+    assert "No truck. Loader waits" not in html
 
 
 def test_whole_mine_leaves_the_stope_cycle_to_the_stope_tab():
@@ -63,3 +63,15 @@ def test_every_stage_reads_as_spare_room(profile):
     html = scene_html(profile, run(profile))
     assert "Hauling · at the limit" in html
     assert "Milling · 15% spare" in html
+
+
+def test_tunnel_faces_fire_in_the_central_blast(profile):
+    from mine_explainer.scene import _day, dev_blast_start
+    events = _day(profile)["events"]
+    blast = next(e for e in events if e["label"].startswith("Central blast"))
+    t = profile.time
+    working = 12 - t.shift_change_hours.value / 2 - t.meal_break_hours.value / 2
+    assert dev_blast_start(profile) == pytest.approx((blast["from"] - t.shift_change_hours.value / 2
+                                                      - t.meal_break_hours.value / 2) / working)
+    html = scene_html(profile, run(profile))
+    assert 'id="devSvg"' in html and "Central blast" in html

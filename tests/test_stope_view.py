@@ -1,10 +1,11 @@
+import math
 from pathlib import Path
 
 import pytest
 
 from mine_explainer.context import load_profile
 from mine_explainer.engine import run
-from mine_explainer.stope_view import layout_for, pace, phases, schedule, stope_view
+from mine_explainer.stope_view import layout_for, pace, phases, round_starts, schedule, stope_view
 from mine_explainer.validate import apply_overrides
 
 PROFILE = Path(__file__).parent.parent / "profiles" / "underground_gold.yaml"
@@ -97,3 +98,29 @@ def test_stopes_tab_says_when_it_is_the_bottleneck(profile):
     assert "BOTTLENECK" in html
     html, _ = stope_view(profile, run(profile))
     assert "Not the bottleneck today. Hauling is." in html
+
+
+def test_stopes_fire_in_rounds_inside_their_blast_and_muck_phase(profile):
+    r = run(profile)
+    blocks, _ = schedule(profile, r)
+    ph = phases(profile, r.mucking.days)
+    assert {b.rounds for b in blocks} == {2, 3, 4}
+    for b in blocks:
+        fired = round_starts(b, ph)
+        assert fired[0] == b.start + ph[0][1]
+        assert fired[-1] < b.start + ph[0][1] + ph[1][1]
+
+
+def test_some_days_fire_several_stopes_and_some_none(profile):
+    r = run(profile)
+    blocks, _ = schedule(profile, r)
+    ph = phases(profile, r.mucking.days)
+    days = [math.floor(t) for b in blocks for t in round_starts(b, ph)]
+    per_day = [days.count(d) for d in range(30, 120)]
+    assert 0 in per_day and max(per_day) >= 2
+
+
+def test_stope_slider_goes_down_to_one(profile):
+    one = apply_overrides(profile, {"stages.stoping.active_stopes": 1})
+    html, data = stope_view(one, run(one))
+    assert data["every"] == pytest.approx(sum(d for _, d in data["phases"]))

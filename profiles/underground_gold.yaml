@@ -112,7 +112,7 @@ stages:
         20 to 25 stopes somewhere in their cycle'
       confidence: medium
       range:
-      - 4
+      - 1
       - 36
       note: Stopes in rotation at any time, each somewhere in its cycle.
     stope_tonnes:
