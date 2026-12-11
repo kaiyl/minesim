@@ -439,7 +439,7 @@ def _sliders(profile: MineProfile, base: Results, cycle: float) -> str:
   <div class="sv-sub">Your sliders here</div>
   <div class="sv-note"><b>Stopes in the mine plan ({n:.0f}):</b> busy blocks at once. Each lives {cycle:.0f} days, so one can start every {cycle / n:.1f} days.</div>
   <div class="sv-note"><b>Loaders ({m.loaders:.0f}):</b> {loaders}</div>
-  <div class="sv-note"><b>Assumptions:</b> stopes in the mine plan, ore per stope, paste cure time, waste rock mixed in.</div>"""
+  <div class="sv-note"><b>More inputs:</b> stopes in the mine plan, ore per stope, paste cure time, waste rock mixed in.</div>"""
 
 
 def _status(base: Results) -> str:
