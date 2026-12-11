@@ -11,11 +11,13 @@ CELL_H, X0, GRID_W = 112, 40, 760
 DAYS_PER_SECOND = 5
 SHADOW = "sv-shadow"
 DEVELOPED_SHARE_AT_START = 0.5  # real mines keep tunnels well ahead of stoping
+# A stope is fired in a few rounds, each mucked out before the next. Stopes differ, so the count varies.
+ROUND_PATTERN = (3, 2, 4, 3, 2, 3, 4)
+PHASE_LABEL = {"Muck": "Blast + muck"}
 
 PHASE_STYLE = {
     "Drill": ("#e9d9a6", "Drill rigs"),
-    "Blast": ("#ffd166", "Explosives crew"),
-    "Muck": ("#c9a94f", "Loaders (shared)"),
+    "Muck": ("#c9a94f", "Explosives crew, then loaders (shared)"),
     "Scan": ("#2f80ed", "Survey scanner"),
     "Fill": ("#b8c5d2", "Paste plant"),
     "Cure": ("#8fa3b8", "Nothing but time"),
@@ -28,6 +30,10 @@ class Block:
     col: int
     developed_at: float
     start: float = 0.0
+
+    @property
+    def rounds(self) -> int:
+        return ROUND_PATTERN[(self.row * 5 + self.col * 3) % len(ROUND_PATTERN)]
 
     @property
     def primary(self) -> bool:
@@ -58,14 +64,14 @@ class Pace:
 
 
 def phases(profile: MineProfile, muck_days: float | None = None) -> list[tuple[str, float]]:
-    # Same total as the engine's stope cycle: the scan day comes out of mucking, the blast out of drilling.
+    # Same total as the engine's stope cycle: the scan day comes out of mucking, the first blast out of
+    # drilling. "Muck" covers every blast round and the mucking between them.
     # Pass the engine's mucking time when too few loaders stretch it past the profile's minimum.
     st = profile.stages.stoping
     muck = muck_days if muck_days is not None else st.muck_days.value
     return [
         ("Drill", max(st.drill_blast_days.value - 1, 1)),
-        ("Blast", 1),
-        ("Muck", max(round(muck) - 1, 1)),
+        ("Muck", 1 + max(round(muck) - 1, 1)),
         ("Scan", 1),
         ("Fill", st.backfill_days.value),
         ("Cure", st.cure_days.value),
@@ -147,26 +153,45 @@ def schedule(profile: MineProfile, results: Results,
     return list(blocks.values()), waits
 
 
+def round_starts(b: Block, ph: list[tuple[str, float]]) -> list[float]:
+    """Days this stope fires a blast round: evenly spread across its blast-and-muck phase."""
+    first = b.start + ph[0][1]
+    return [first + k * ph[1][1] / b.rounds for k in range(b.rounds)]
+
+
 def _cell(i: int, b: Block, lay: Layout, ph: list[tuple[str, float]], total: float, loop: float) -> str:
     x, y, w = lay.x(b.col), ROW_Y[b.row], lay.cell_w
     edges = [b.start]
     for _, d in ph:
         edges.append(edges[-1] + d)
     f = [e / total for e in edges]
-    drill_end, blast_end, muck_end, scan_end, fill_end, cure_end = f[1:]
+    drill_end, muck_end, scan_end, fill_end, cure_end = f[1:]
     cid = f"{b.row}_{b.col}"
-    flash_peak = drill_end + (blast_end - drill_end) / 3
     dev_end = b.developed_at / total
+    fired = [r / total for r in round_starts(b, ph)]
+    flash = 1 / total  # each round's flash and "Blast" label last about a day
 
-    labels = "".join(
-        f'<text x="{x + w / 2:.1f}" y="{y + CELL_H / 2 + 4}" class="lbl" style="font-weight:600" opacity="0">'
-        f'{name}{window(f[i], f[i + 1], loop)}</text>'
-        for i, (name, _) in enumerate(ph))
+    # Rounds are fired across the stope one slice at a time. Broken ore sits in the fired slices until the
+    # loaders pull it out, so the empty part trails the fired part.
+    def label(text, a, z):
+        return (f'<text x="{x + w / 2:.1f}" y="{y + CELL_H / 2 + 4}" class="lbl" style="font-weight:600" '
+                f'opacity="0">{text}{window(a, z, loop)}</text>')
 
-    def clip(cid_, values, kt):
+    labels = [label(n, f[k], f[k + 1]) for k, (n, _) in enumerate(ph) if n != "Muck"]
+    for k, t in enumerate(fired):
+        nxt = fired[k + 1] if k + 1 < len(fired) else muck_end
+        labels += [label("Blast", t, min(t + flash, nxt)), label("Muck", min(t + flash, nxt), nxt)]
+    flashes = "".join(
+        f'<circle cx="{x + w * (k + 0.5) / b.rounds:.1f}" cy="{y + CELL_H / 2}" r="{min(22, w / 2):.0f}" '
+        f'fill="#ffd166" opacity="0"><animate attributeName="opacity" values="0;0;1;0;0" '
+        f'keyTimes="{times([0, t, t + flash / 4, t + flash, 1])}" dur="{loop:.2f}s" repeatCount="indefinite"/></circle>'
+        for k, t in enumerate(fired))
+    broken = ";".join(f"{w * k / b.rounds:.1f}" for k in range(b.rounds + 1))
+
+    def clip(cid_, attr, values, kt, mode=""):
         return (f'<clipPath id="{cid_}"><rect x="{x:.1f}" y="{y}" width="{w:.1f}" height="{CELL_H}">'
-                f'<animate attributeName="y" values="{values}" keyTimes="{times(kt)}" dur="{loop:.2f}s" '
-                f'repeatCount="indefinite"/></rect></clipPath>')
+                f'<animate attributeName="{attr}" values="{values}" keyTimes="{times(kt)}" dur="{loop:.2f}s" '
+                f'{mode}repeatCount="indefinite"/></rect></clipPath>')
 
     rect = f'x="{x:.1f}" y="{y}" width="{w:.1f}" height="{CELL_H}"'
     undeveloped = ""
@@ -175,32 +200,30 @@ def _cell(i: int, b: Block, lay: Layout, ph: list[tuple[str, float]], total: flo
     <rect {rect} fill="#d3d9e0" stroke="#aab4bf" stroke-dasharray="4 3">{window(0, dev_end, loop)}</rect>"""
     return f"""
   <g data-b="{i}" style="cursor:pointer">
-    {clip("svd" + cid, f"{y};{y};{y + CELL_H};{y + CELL_H}", [0, blast_end, muck_end, 1])}
-    {clip("svr" + cid, f"{y + CELL_H};{y + CELL_H};{y};{y}", [0, scan_end, fill_end, 1])}
-    <rect {rect} fill="#f1e3b8" stroke="#c9b98a">{window(0, blast_end, loop)}</rect>
-    <rect {rect} fill="url(#sv-drill)" opacity="0">{window(f[0], blast_end, loop)}</rect>
-    <rect {rect} fill="#dde3e9" stroke="#9aa7b4" opacity="0">{window(blast_end, 1, loop)}</rect>
-    <rect {rect} fill="url(#sv-rubble)" clip-path="url(#svd{cid})" opacity="0">{window(drill_end, muck_end, loop)}</rect>
+    {clip("svb" + cid, "width", broken, [0] + fired, 'calcMode="discrete" ')}
+    {clip("svv" + cid, "width", f"0;0;{w:.1f};{w:.1f}", [0, drill_end, muck_end, 1])}
+    {clip("svr" + cid, "y", f"{y + CELL_H};{y + CELL_H};{y};{y}", [0, scan_end, fill_end, 1])}
+    <rect {rect} fill="#f1e3b8" stroke="#c9b98a">{window(0, muck_end, loop)}</rect>
+    <rect {rect} fill="url(#sv-drill)" opacity="0">{window(f[0], muck_end, loop)}</rect>
+    <rect {rect} fill="url(#sv-rubble)" clip-path="url(#svb{cid})" opacity="0">{window(drill_end, muck_end, loop)}</rect>
+    <rect {rect} fill="#dde3e9" stroke="#9aa7b4" clip-path="url(#svv{cid})" opacity="0">{window(drill_end, 1, loop)}</rect>
     <rect {rect} fill="#cfe0f8" stroke="#2f80ed" stroke-width="1.5" stroke-dasharray="4 3" opacity="0">{window(muck_end, scan_end, loop)}</rect>
     <rect {rect} fill="#b8c5d2" clip-path="url(#svr{cid})" opacity="0">{window(scan_end, 1, loop)}</rect>
     <rect {rect} fill="url(#sv-hatch)" opacity="0">{window(fill_end, cure_end, loop)}</rect>
     {undeveloped}
-    <circle cx="{x + w / 2:.1f}" cy="{y + CELL_H / 2}" r="{min(26, w / 2.5):.0f}" fill="#ffd166" opacity="0">
-      <animate attributeName="opacity" values="0;0;1;0;0" keyTimes="{times([0, drill_end, flash_peak, blast_end, 1])}"
-               dur="{loop:.2f}s" repeatCount="indefinite"/>
-    </circle>
-    <g opacity="0">{window(blast_end, muck_end, loop)}
+    {flashes}
+    <g opacity="0">{window(drill_end, muck_end, loop)}
       <g transform="translate({x + w / 2 - 8:.1f},{y + CELL_H + 4})">
         <animateTransform attributeName="transform" type="translate" additive="sum" values="0,0;7,0;0,0" dur="1.4s" repeatCount="indefinite"/>
-        <path d="M-7,-1 L0,-1 L0,5 L-8,5 Z" fill="#c9a94f" stroke="#1f5fbf" stroke-width="1"/>
-        <rect x="0" y="0" width="17" height="6" rx="1.5" fill="#2f80ed"/>
-        <rect x="10" y="-4" width="6" height="4" rx="1" fill="#1f5fbf"/>
+        <path d="M-7,-1 L0,-1 L0,5 L-8,5 Z" fill="#c9a94f" stroke="#b98900" stroke-width="1"/>
+        <rect x="0" y="0" width="17" height="6" rx="1.5" fill="#f2b705"/>
+        <rect x="10" y="-4" width="6" height="4" rx="1" fill="#b98900"/>
         <circle cx="4" cy="7" r="2.2" fill="#33414f"/><circle cx="14" cy="7" r="2.2" fill="#33414f"/>
       </g>
     </g>
     <text x="{x + w / 2:.1f}" y="{y + CELL_H / 2 + 5}" style="font-size:16px;fill:#5b6876;text-anchor:middle" opacity="0">&#10003;{window(cure_end, 1, loop)}</text>
     <text x="{x + 5:.1f}" y="{y + 13}" style="font-size:9px;font-weight:700;fill:#8a7a4a">{"P" if b.primary else "S"}</text>
-    {labels}
+    {"".join(labels)}
   </g>"""
 
 
@@ -223,9 +246,9 @@ def _svg(profile: MineProfile, ph, lay: Layout, blocks, waits, total: float, loo
         edges.append(edges[-1] + d)
     bubbles = [
         bubble(cx(first) + 120, ROW_Y[first.row] + CELL_H - 6, "pause", "Mucking shares the loaders with every other stope",
-               frac(edges[2]), frac(edges[2]) + 0.07, loop, shadow=SHADOW),
+               frac(edges[1] + 1), frac(edges[1] + 1) + 0.07, loop, shadow=SHADOW),
         bubble(cx(first) + 60, ROW_Y[first.row] + 20, "clock", "Filling waits on the paste plant",
-               frac(edges[4]), frac(edges[4]) + 0.06, loop, shadow=SHADOW),
+               frac(edges[3]), frac(edges[3]) + 0.06, loop, shadow=SHADOW),
     ]
     secondary = next((b for b in by_start if not b.primary), None)
     if secondary:
@@ -242,12 +265,12 @@ def _svg(profile: MineProfile, ph, lay: Layout, blocks, waits, total: float, loo
 
     swatches = [("No tunnel", 'fill="#d3d9e0" stroke="#aab4bf" stroke-dasharray="2 2"'),
                 ("Not started", 'fill="#f1e3b8"'), ("Drill", 'fill="url(#sv-drill)"'),
-                ("Muck", 'fill="url(#sv-rubble)"'), ("Scan", 'fill="#cfe0f8" stroke="#2f80ed" stroke-dasharray="2 2"'),
+                ("Blast + muck", 'fill="url(#sv-rubble)"'), ("Scan", 'fill="#cfe0f8" stroke="#2f80ed" stroke-dasharray="2 2"'),
                 ("Fill", 'fill="#b8c5d2"'), ("Cure", 'fill="url(#sv-hatch)"'), ("Done &#10003;", 'fill="#b8c5d2"'),
-                ("Loader", 'fill="#2f80ed" y="539" height="7"')]
+                ("Loader", 'fill="#f2b705" y="539" height="7"')]
     legend = "".join(
-        f'<rect x="{40 + i * 88}" {attrs if name.startswith("Loader") else 'y="535" height="14" ' + attrs} width="14" rx="2"/>'
-        f'<text x="{60 + i * 88}" y="546" style="font-size:11px;fill:#4a5866">{name}</text>'
+        f'<rect x="{40 + i * 88 + (14 if i > 3 else 0)}" {attrs if name.startswith("Loader") else 'y="535" height="14" ' + attrs} width="14" rx="2"/>'
+        f'<text x="{60 + i * 88 + (14 if i > 3 else 0)}" y="546" style="font-size:11px;fill:#4a5866">{name}</text>'
         for i, (name, attrs) in enumerate(swatches))
 
     return f"""
@@ -270,6 +293,7 @@ def _svg(profile: MineProfile, ph, lay: Layout, blocks, waits, total: float, loo
   <rect width="1200" height="640" fill="#eef1f4"/>
   <text x="40" y="66" style="font-size:15px;font-weight:700;fill:#1b2a3a">Long section: looking at the ore body face-on</text>
   <text x="40" y="85" style="font-size:11.5px;fill:#6b7785">Each block is one stope. P is mined first, S waits for both neighbours. <tspan style="font-weight:700;fill:#2f80ed">Click any block to look inside it.</tspan></text>
+  <text x="40" y="102" style="font-size:11.5px;fill:#6b7785">&#128165; Stopes fire in rounds at the central blast, with the tunnel faces. Some days one fires, some days several.</text>
   {drives}
   {cells}
   <rect id="sv-nb0" fill="none" stroke="#f5a524" stroke-width="3" stroke-dasharray="6 3" rx="3" display="none"/>
@@ -306,7 +330,7 @@ CLOSEUP = """
   <path id="cu-scan" d="M130,30 L190,30 L199,66 L191,104 L190,146 L130,146 L125,92 Z" fill="#cfe0f8"
         stroke="#2f80ed" stroke-width="2" stroke-dasharray="5 3"/>
   <text id="cu-scanlbl" x="202" y="70" style="font-size:9px;fill:#2f80ed">overbreak</text>
-  <circle id="cu-flash" cx="160" cy="88" r="44" fill="#ffd166"/>
+  <circle id="cu-flash" cx="160" cy="88" r="30" fill="#ffd166"/>
   <rect id="cu-out" x="130" y="30" width="60" height="116" fill="none" stroke="#2f80ed" stroke-width="2"/>
   <rect id="cu-top" x="0" y="14" width="320" height="16" fill="#cfd6de"/>
   <rect id="cu-bot" x="0" y="146" width="320" height="16" fill="#cfd6de"/>
@@ -325,11 +349,11 @@ CLOSEUP = """
   </g>
   <line id="cu-pipe" x1="160" y1="14" x2="160" y2="146" stroke="#7d8a97" stroke-width="3"/>
   <g id="cu-ld">
-    <path d="M-12,150 L-2,150 L-2,159 L-14,159 Z" fill="#c9a94f" stroke="#1f5fbf" stroke-width="1.5"/>
-    <rect x="-2" y="151" width="30" height="8" rx="2" fill="#2f80ed"/>
-    <rect x="16" y="146" width="9" height="6" rx="1" fill="#1f5fbf"/>
+    <path d="M-12,150 L-2,150 L-2,159 L-14,159 Z" fill="#c9a94f" stroke="#b98900" stroke-width="1.5"/>
+    <rect x="-2" y="151" width="30" height="8" rx="2" fill="#f2b705"/>
+    <rect x="16" y="146" width="9" height="6" rx="1" fill="#b98900"/>
     <circle cx="4" cy="160" r="3" fill="#33414f"/><circle cx="22" cy="160" r="3" fill="#33414f"/>
-    <text x="12" y="144" style="font-size:8.5px;font-weight:700;fill:#1f5fbf;text-anchor:middle">Loader</text>
+    <text x="12" y="144" style="font-size:8.5px;font-weight:700;fill:#8a6700;text-anchor:middle">Loader</text>
   </g>
   <g style="font-size:9px;font-weight:600;fill:#5b6876;text-anchor:middle;paint-order:stroke;stroke:#ffffff;stroke-width:3px">
     <text id="cu-nbl" x="96" y="42">Next stope</text>
@@ -347,9 +371,9 @@ def _panel(profile: MineProfile, base: Results, p: Pace) -> str:
     m = base.mucking
 
     bar = "".join(
-        f'<div data-ph="{i}" style="flex:{d};background:{PHASE_STYLE[n][0]}" title="{n}: {d:.0f} days"></div>'
+        f'<div data-ph="{i}" style="flex:{d};background:{PHASE_STYLE[n][0]}" title="{PHASE_LABEL.get(n, n)}: {d:.0f} days"></div>'
         for i, (n, d) in enumerate(ph))
-    steps = " &#183; ".join(f'<a data-ph="{i}">{n} {d:.0f}</a>' for i, (n, d) in enumerate(ph))
+    steps = " &#183; ".join(f'<a data-ph="{i}">{PHASE_LABEL.get(n, n)} {d:.0f}</a>' for i, (n, d) in enumerate(ph))
     short = ""
     if m.days > m.min_days + 0.5:
         short = (f'<div class="sv-note" style="color:#e5484d">Short of loaders: only {m.on_ore:.1f} free for ore, '
@@ -368,7 +392,20 @@ def _panel(profile: MineProfile, base: Results, p: Pace) -> str:
   {short}
   <div class="sv-sub">A new stope every {max(p.stoping_days, p.development_days, p.needed_days):.1f} days</div>
   <div class="sv-note">Set by <b>{_who(base)}</b>, the slowest of: stope crews {p.stoping_days:.1f} days, tunnels {p.development_days:.1f}, the rest of the mine {p.needed_days:.1f}.</div>
+  {_sliders(profile, base, cycle)}
 </div>"""
+
+
+def _sliders(profile: MineProfile, base: Results, cycle: float) -> str:
+    st, m = profile.stages.stoping, base.mucking
+    n = st.active_stopes.value
+    loaders = (f"too few, so mucking takes <b>{m.days:.0f} days</b>, not {m.min_days:.0f}."
+               if m.days > m.min_days + 0.5 else f"enough for the fastest {m.min_days:.0f}-day muck.")
+    return f"""
+  <div class="sv-sub">Your sliders here</div>
+  <div class="sv-note"><b>Stopes in progress ({n:.0f}):</b> busy blocks at once. Each lives {cycle:.0f} days, so one can start every {cycle / n:.1f} days.</div>
+  <div class="sv-note"><b>Loaders ({m.loaders:.0f}):</b> {loaders}</div>
+  <div class="sv-note"><b>More levers:</b> ore per stope, paste cure time, waste rock mixed in.</div>"""
 
 
 def _status(base: Results) -> str:
@@ -400,7 +437,7 @@ def stope_view(profile: MineProfile, base: Results) -> tuple[str, dict]:
     if base.ore_mined_t <= 0:
         label = next(s.label for s in base.stages if s.key == base.bottleneck)
         html = (f'<div style="padding:120px 60px;font-size:15px;color:#4a5866">No ore is moving: '
-                f'<b>{label}</b> is fully used carrying tunnel waste, so no stope can start.</div>')
+                f'<b>{label}</b> has no capacity, so no stope can start.</div>')
         return html, {"blocks": [], "phases": [], "total": 1, "dps": DAYS_PER_SECOND}
     lay = layout_for(profile)
     blocks, waits = schedule(profile, base, lay)
@@ -411,14 +448,14 @@ def stope_view(profile: MineProfile, base: Results) -> tuple[str, dict]:
     p = pace(profile, base)
     html = (_svg(profile, ph, lay, blocks, waits, total, loop) + _playbar(total) + _panel(profile, base, p))
     data = {
-        # row, col, x, y, width, start day, day its tunnel arrives, primary
+        # row, col, x, y, width, start day, day its tunnel arrives, primary, blast rounds
         "blocks": [[b.row, b.col, round(lay.x(b.col), 1), ROW_Y[b.row], round(lay.cell_w, 1),
-                    round(b.start, 3), round(b.developed_at, 3), b.primary] for b in blocks],
+                    round(b.start, 3), round(b.developed_at, 3), b.primary, b.rounds] for b in blocks],
         "phases": [[n, d] for n, d in ph],
         "cellH": CELL_H,
         "cycle": cycle,
-        "muckStart": ph[0][1] + ph[1][1],
-        "muckDays": ph[2][1],
+        "muckStart": ph[0][1],
+        "muckDays": ph[1][1],
         "loadersOre": round(base.mucking.on_ore, 1),
         "dilution": round(profile.stages.stoping.dilution.value * 100),
         "tonnes": profile.stages.stoping.stope_tonnes.value,

@@ -43,18 +43,48 @@ def test_every_truck_is_hauling_queueing_or_in_the_workshop(profile):
 
 def test_loader_waits_when_trucks_are_the_limit_and_trucks_queue_when_loaders_are():
     profile = load_profile(PROFILE)
-    assert "Waiting on trucks" in scene_html(profile, run(profile))
+    assert "Loader fills the remuck bay" in scene_html(profile, run(profile))
     short = apply_overrides(profile, {"stages.loading.loader_count": 3})
     html = scene_html(short, run(short))
-    assert "waiting on loaders" in html
-    assert "Waiting on trucks" not in html
+    assert "loaders can't fill them any faster" in html
+    assert "remuck bay" not in html
+
+
+def test_one_truck_is_drawn_once_and_parks_at_the_loader(profile):
+    one = apply_overrides(profile, {"stages.hauling.truck_count": 1})
+    html = scene_html(one, run(one))
+    assert html.count('class="truck"') == 1
+    assert 'keyPoints="0;0;0.5;1"' in html
+    assert "Loader fills the remuck bay" in html
+
+
+def test_moving_never_reads_above_what_a_stage_can_move(profile):
+    one = apply_overrides(profile, {"stages.hauling.truck_count": 1})
+    html = scene_html(one, run(one))
+    for moving, can in re.findall(r'"Moving / can move", "([\d,]+) / ([\d,]+) t/day"', html):
+        assert int(moving.replace(",", "")) <= int(can.replace(",", ""))
+
+
+def test_idle_stopes_say_what_they_wait_on(profile):
+    html = scene_html(profile, run(profile))
+    assert "waiting on trucks" in html
+
+
+def test_part_full_trucks_are_flagged_only_when_trucks_are_the_limit(profile):
+    hint = "loaders have time to fill them"
+    assert hint in scene_html(profile, run(profile))
+    full = apply_overrides(profile, {"stages.hauling.payload_fill": 1.0})
+    assert hint not in scene_html(full, run(full))
+    more = apply_overrides(profile, {"stages.hauling.truck_count": 16})
+    assert hint not in scene_html(more, run(more))
 
 
 def test_whole_mine_leaves_the_stope_cycle_to_the_stope_tab():
     profile = load_profile(PROFILE)
     html = scene_html(profile, run(profile))
     mine = html[html.index('id="mineView"'):html.index('id="stopeView"')]
-    assert "Look inside the stopes" in mine
+    assert "Look inside the stopes" not in mine
+    assert 'data-goto="stopeView">Look inside the stopes' in html
     for step in ("Laser scan", "Pumping paste", "Overbreak"):
         assert step not in mine
 
@@ -62,4 +92,29 @@ def test_whole_mine_leaves_the_stope_cycle_to_the_stope_tab():
 def test_every_stage_reads_as_spare_room(profile):
     html = scene_html(profile, run(profile))
     assert "Hauling · at the limit" in html
-    assert "Milling · 15% spare" in html
+    assert "Milling · 11% spare" in html
+
+
+def test_tunnel_faces_fire_in_the_central_blast(profile):
+    from mine_explainer.scene import _day, dev_blast_start
+    events = _day(profile)["events"]
+    blast = next(e for e in events if e["label"].startswith("Central blast"))
+    t = profile.time
+    working = 12 - t.shift_change_hours.value / 2 - t.meal_break_hours.value / 2
+    assert dev_blast_start(profile) == pytest.approx((blast["from"] - t.shift_change_hours.value / 2
+                                                      - t.meal_break_hours.value / 2) / working)
+    html = scene_html(profile, run(profile))
+    assert 'id="devSvg"' in html and "Central blast" in html
+
+
+def test_stopes_waiting_on_development_say_so(profile):
+    q = apply_overrides(profile, {"stages.hauling.truck_count": 10, "stages.hauling.cycle_min": 20,
+                                  "stages.milling.rated_tph": 300})
+    r = run(q)
+    assert r.bottleneck == "development"
+    assert "waiting on new tunnels" in scene_html(q, r)
+
+
+def test_loader_stocks_the_bay_when_a_trip_just_fits(profile):
+    q = apply_overrides(profile, {"stages.hauling.truck_count": 1, "stages.hauling.cycle_min": 20})
+    assert "Loader fills the remuck bay" in scene_html(q, run(q))

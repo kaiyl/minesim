@@ -50,8 +50,11 @@ def formulas(profile: MineProfile, r: Results) -> list[Formula]:
     ld = s.loading
     loader_h = productive_hours(profile, ld.availability.value, ld.operating_efficiency.value)[-1].hours
     truck_h = r.hours[-1].hours
-    dev_waste = r.waste_moved_t
-    waste_up = dev_waste * s.development.waste_to_surface_fraction.value
+    dev = s.development
+    waste_per_t = (dev.required_m_per_kt_ore.value / 1000 / (1 + s.stoping.dilution.value)
+                   * dev.waste_t_per_m.value)
+    waste_up_per_t = waste_per_t * dev.waste_to_surface_fraction.value
+    per_t = lambda x: f"{x:.2f} t"
     t_day = lambda x: f"{x:,.0f} t/day"
 
     def hours(stage: str, stage_path: str, title: str, h: float) -> Formula:
@@ -71,9 +74,9 @@ def formulas(profile: MineProfile, r: Results) -> list[Formula]:
             "× (1 +", P("stages.stoping.dilution", "Waste mixed in"), ")",
         ], t_day(by_key["development"].capacity_t)),
         Formula("development", "Waste rock from development", [
-            P("stages.development.rate_m_per_day", "Tunnel advance"), "×",
+            _d("Tunnel driven", f"{r.development_required_m:.1f} m/day"), "×",
             P("stages.development.waste_t_per_m", "Waste per metre"),
-        ], t_day(dev_waste)),
+        ], t_day(r.waste_moved_t)),
         Formula("stoping", "Stope cycle", [
             P("stages.stoping.drill_blast_days", "Drill and blast"), "+",
             P("stages.stoping.muck_days", "Fastest mucking"), "+",
@@ -90,18 +93,19 @@ def formulas(profile: MineProfile, r: Results) -> list[Formula]:
             P("stages.loading.loader_count", "Loaders"), "×", P("stages.loading.bucket_rated_t", "Bucket size"),
             "×", P("stages.loading.bucket_fill", "Bucket fill"), "× 60 ÷",
             P("stages.loading.cycle_min", "Bucket cycle"), "×", _d("Loader hours", f"{loader_h:.1f} h/day"),
-            "−", _d("Development waste", t_day(dev_waste)),
-        ], t_day(max(r.mucking.loaders * r.mucking.loader_t_per_day - dev_waste, 0))),
+            "÷ (1 +", _d("Tunnel waste per t ore", per_t(waste_per_t)), ")",
+        ], t_day(r.mucking.loaders * r.mucking.loader_t_per_day / (1 + waste_per_t))),
         hours("hauling", "stages.hauling", "Productive hours per truck", truck_h),
         Formula("hauling", "What the trucks allow", [
             P("stages.hauling.truck_count", "Trucks"), "×", P("stages.hauling.payload_rated_t", "Truck size"),
             "×", P("stages.hauling.payload_fill", "How full"), "× 60 ÷",
             P("stages.hauling.cycle_min", "Round trip"), "×", _d("Truck hours", f"{truck_h:.1f} h/day"),
-            "−", _d("Waste going up", t_day(waste_up)),
+            "÷ (1 +", _d("Waste up per t ore", per_t(waste_up_per_t)), ")",
         ], t_day(by_key["hauling"].ore_limit_t)),
         Formula("hoisting", "What the hoist allows", [
             P("stages.hoisting.rated_tph", "Hoist rate"), "× 24 ×",
-            P("stages.hoisting.availability", "Availability"), "−", _d("Waste going up", t_day(waste_up)),
+            P("stages.hoisting.availability", "Availability"), "÷ (1 +",
+            _d("Waste up per t ore", per_t(waste_up_per_t)), ")",
         ], t_day(by_key["hoisting"].ore_limit_t)),
         Formula("milling", "What the mill allows", [
             P("stages.milling.rated_tph", "Mill rate"), "× 24 ×", P("stages.milling.availability", "Availability"),

@@ -137,8 +137,13 @@ def run(profile: MineProfile) -> Results:
     dilution = s.stoping.dilution.value
     ore_factor = 1 + dilution
 
-    dev_waste = s.development.rate_m_per_day.value * s.development.waste_t_per_m.value
-    waste_up = dev_waste * s.development.waste_to_surface_fraction.value
+    # Development keeps pace with the ore being mined, up to what the crews can drive (the slider).
+    # So every tonne milled brings a fixed share of tunnel waste with it, and that waste shares the
+    # loaders, trucks and hoist with the ore.
+    dev = s.development
+    dev_m_per_t = dev.required_m_per_kt_ore.value / 1000 / ore_factor
+    waste_per_t = dev_m_per_t * dev.waste_t_per_m.value
+    waste_up_per_t = waste_per_t * dev.waste_to_surface_fraction.value
 
     ld, hl = s.loading, s.hauling
     loader_hours = productive_hours(profile, ld.availability.value, ld.operating_efficiency.value)[-1].hours
@@ -150,35 +155,36 @@ def run(profile: MineProfile) -> Results:
     # off the top, and the rest is shared across the stopes being mucked. Mucking can't go faster than
     # the stope's draw points allow (muck_days), but too few loaders stretch it out.
     loader_t = ld.bucket_rated_t.value * ld.bucket_fill.value * 60 / ld.cycle_min.value * loader_hours
-    ore_loader_cap = max(ld.loader_count.value * loader_t - dev_waste, 0.0)
+    ore_loader_cap = ld.loader_count.value * loader_t / (1 + waste_per_t)
     stope_t = st.stope_tonnes.value * ore_factor
     other_days = st.drill_blast_days.value + st.backfill_days.value + st.cure_days.value
     cycle_cap = st.active_stopes.value * stope_t / (other_days + st.muck_days.value)
     stoping_cap = min(cycle_cap, ore_loader_cap)
     limited_by = "loaders" if ore_loader_cap < cycle_cap else "stope cycle"
 
-    # Daily tonnes each stage can move, and how much non-ore it must carry alongside the ore.
+    # Daily tonnes each stage can move, and the waste it carries per tonne of ore.
     # Every stope needs tunnels driven to it first, so development caps how fast new ore opens up.
-    dev = s.development
     dev_ore_limit = dev.rate_m_per_day.value * 1000 / dev.required_m_per_kt_ore.value * ore_factor
 
     capacities = {
         "development": (dev_ore_limit, 0.0),
         "stoping": (stoping_cap, 0.0),
         "hauling": (hl.truck_count.value * hl.payload_rated_t.value * hl.payload_fill.value
-                    * 60 / hl.cycle_min.value * truck_hours, waste_up),
-        "hoisting": (s.hoisting.rated_tph.value * 24 * s.hoisting.availability.value, waste_up),
+                    * 60 / hl.cycle_min.value * truck_hours, waste_up_per_t),
+        "hoisting": (s.hoisting.rated_tph.value * 24 * s.hoisting.availability.value, waste_up_per_t),
         "milling": (s.milling.rated_tph.value * 24 * s.milling.availability.value, 0.0),
     }
 
     # Express every stage as the most diluted ore per day it would let through to the mill.
-    limits = {k: max(cap - waste, 0.0) for k, (cap, waste) in capacities.items()}
+    limits = {k: cap / (1 + waste) for k, (cap, waste) in capacities.items()}
     bottleneck = min(limits, key=limits.get)
     ore_milled = limits[bottleneck]
     ore_mined = ore_milled / ore_factor
+    dev_waste = ore_milled * waste_per_t
+    waste_up = ore_milled * waste_up_per_t
 
     stages = [
-        StageResult(k, getattr(s, k).label, cap, ore_milled + waste, limits[k])
+        StageResult(k, getattr(s, k).label, cap, ore_milled * (1 + waste), limits[k])
         for k, (cap, waste) in capacities.items()
     ]
     stages.sort(key=lambda r: r.ore_limit_t)

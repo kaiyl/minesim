@@ -5,53 +5,16 @@ import pandas as pd
 import streamlit as st
 
 from mine_explainer.context import load_profile
+from mine_explainer.controls import CONTROLS, LEVER_PATHS
 from mine_explainer.engine import change_cost, rank_levers, run
 from mine_explainer.formulas import Term, fmt, formulas
 from mine_explainer.numbers import explain
-from mine_explainer.scene import scene_html, spare
+from mine_explainer.scene import ORDER, scene_html, spare
 from mine_explainer.validate import apply_overrides, get_param, validate
 
 PROFILE_PATH = Path(__file__).parents[2] / "profiles" / "underground_gold.yaml"
 
-# Sidebar groups in the order ore flows. Each group lists the engine stages it covers,
-# so the group holding the bottleneck can open itself. "pct" sliders show fractions as percents.
-CONTROLS = [
-    ("Development", ["development"], [
-        ("stages.development.rate_m_per_day", "Tunnel advance (m/day)", "int", 1),
-    ]),
-    ("Stoping and mucking", ["stoping"], [
-        ("stages.stoping.active_stopes", "Stopes mined at once", "int", 1),
-        ("stages.loading.loader_count", "Loaders (they muck the stopes)", "int", 1),
-    ]),
-    ("Hauling", ["hauling"], [
-        ("stages.hauling.truck_count", "Trucks", "int", 1),
-        ("stages.hauling.payload_fill", "How full trucks are loaded", "pct", 1),
-        ("stages.hauling.availability", "Truck uptime", "pct", 1),
-    ]),
-    ("Hoisting", ["hoisting"], [
-        ("stages.hoisting.rated_tph", "Hoist rate (t/h)", "int", 10),
-        ("stages.hoisting.availability", "Hoist uptime", "pct", 1),
-    ]),
-    ("Milling", ["milling"], [
-        ("stages.milling.rated_tph", "Mill rate (t/h)", "int", 10),
-    ]),
-    ("Gold price", [], [
-        ("market.gold_price_per_oz", "Gold price ($/oz)", "int", 50),
-    ]),
-    # Still adjustable, just tucked away so the main story stays simple.
-    ("More levers", [], [
-        ("stages.stoping.stope_tonnes", "Ore per stope (t)", "int", 1000),
-        ("stages.stoping.cure_days", "Paste cure time (days)", "int", 1),
-        ("stages.stoping.dilution", "Waste rock mixed in", "pct", 1),
-        ("stages.hauling.cycle_min", "Truck round trip (min)", "int", 1),
-        ("stages.milling.recovery", "Gold recovered", "pct", 1),
-        ("time.shift_change_hours", "Shift change (h/day)", "float", 0.25),
-        ("time.blast_clearance_hours", "Blasting and re-entry (h/day)", "float", 0.25),
-    ]),
-]
-
-
-ICONS = {"Development": "⛏️", "Stoping and mucking": "💥", "Hauling": "🚚", "Hoisting": "🏗️", "Milling": "⚙️", "Gold price": "💰"}
+ICONS = {"Development": "⛏️", "Stoping and mucking": "💥", "Hauling": "🚚", "Hoisting": "🏗️", "Milling": "⚙️", "Working day": "🕒", "Gold price": "💰"}
 SIDEBAR_CSS = """<style>
 [class*="st-key-grp_hot"] { border: 2px solid #e5484d !important; background: rgba(229, 72, 77, 0.10); }
 [class*="st-key-grp_cool"] { opacity: 0.92; }
@@ -76,6 +39,7 @@ h2, h3 { font-weight: 700 !important; letter-spacing: -0.01em; }
 [data-testid="stMetric"] [data-testid="stTooltipHoverTarget"] svg { color: #f5c542 !important;
                                                                       stroke: #f5c542 !important; opacity: 1; }
 [class*="st-key-advisor"] { background: #fff8e1; border-color: #f5c542 !important; }
+[class*="st-key-takeaways"] ul { margin-bottom: 0; }
 </style>"""
 
 LOWER_IS_BETTER = {"stages.stoping.dilution", "stages.stoping.cure_days", "stages.hauling.cycle_min",
@@ -199,7 +163,8 @@ def sidebar(profile):
                 continue
             hot = now is not None and now.bottleneck in stages
             with st.container(border=True, key=f"grp_{'hot' if hot else 'cool'}_{title.split()[0].lower()}"):
-                head = f"{ICONS.get(title, '')} **{title}**"
+                step_no = f"{ORDER.index(stages[0]) + 1}. " if stages else ""
+                head = f"{ICONS.get(title, '')} **{step_no}{title}**"
                 if stages and stages[0] in by_key:
                     head += " · " + spare(by_key[stages[0]], now.ore_milled_t)
                 if hot:
@@ -254,7 +219,6 @@ def levers_table(profile, r):
         st.caption("No effect right now: " + ", ".join(idle) + ". They don't touch the bottleneck.")
 
 
-LEVER_PATHS = {path for _, _, controls in CONTROLS for path, *_ in controls}
 CONF_DOT = {"high": "#2fb170", "medium": "#f5a524", "low": "#e5484d"}
 MATH_CSS = """<style>
 .fx { margin: 2px 0 14px; line-height: 2.1; font-size: 14px; }
@@ -332,8 +296,12 @@ def math_section(profile, r):
                 for f in all_f if f.stage == key)
             st.markdown(html, unsafe_allow_html=True)
             if key == "development":
-                st.caption(f"Tunnels are running at {r.development_coverage:.0%} of what today's production needs. "
-                           "Under 100% means the mine is eating into ore that's already opened up.")
+                rate = profile.stages.development.rate_m_per_day.value
+                if r.development_coverage <= 1.001:
+                    st.caption(f"Crews are driving flat out at {rate:.0f} m/day. Development sets the pace.")
+                else:
+                    st.caption(f"Today's production needs {r.development_required_m:.0f} m of tunnel a day. Crews "
+                               f"can drive {rate:.0f}, so they have {r.development_coverage - 1:.0%} to spare.")
             if key == "hauling" and st.toggle("Where a truck's day goes", key="hours_hauling"):
                 hours_chart(r)
             if key == "milling":
@@ -344,6 +312,25 @@ def math_section(profile, r):
             df = _assumptions(profile, sections)
             if len(df) and st.toggle("See all assumptions", key=f"assume_{key}"):
                 st.dataframe(df, hide_index=True, width="stretch")
+
+
+def takeaways(profile, r):
+    stages = {x.key: x for x in r.stages}
+    neck = stages[r.bottleneck]
+    others = sorted((x for x in r.stages if x.key != r.bottleneck), key=lambda x: x.ore_limit_t)
+    nxt = others[0]
+    stops = -sum(h.hours for h in r.hours if h.label in ("Shift change", "Blasting and re-entry", "Meal breaks"))
+    working = profile.time.scheduled_hours.value - stops
+    with st.container(border=True, key="takeaways"):
+        st.markdown("**📌 Takeaways**")
+        st.markdown(
+            f"- **{neck.label} sets the pace** at {round(neck.ore_limit_t, -2):,.0f} t of ore a day, plus the waste rock "
+            f"riding along. Next tightest is "
+            f"{nxt.label.lower()} ({spare(nxt, r.ore_milled_t)}), so that's where the limit moves if you fix this one.\n"
+            f"- **Machines work {working:.1f} of 24 hours.** Shift change, meals and the central blast take "
+            f"{stops:.1f} h before anything breaks. Trucks end up with {r.hours[-1].hours:.1f} productive hours.\n"
+            f"- **One more tonne through the bottleneck is worth about {money(r.margin_per_extra_t)}**, because most "
+            "of the mine's costs are fixed. Fixing the bottleneck pays, fixing anything else doesn't.")
 
 
 def main():
@@ -404,6 +391,7 @@ def main():
         best = next((x for x in rank_levers(profile) if x.net_per_year > 1), None)
         st.markdown(f"💡 **Recommendation:** {best.label} (+{money(best.net_per_year)}/yr)" if best
                     else "💡 **Recommendation:** Nothing on the list pays for itself right now.")
+    takeaways(profile, r)
     st.caption("Ore goes from the stopes, up the ramp by truck, up the shaft and into the mill. The red stage "
                "limits the whole mine. Change its levers in the sidebar and watch the red move.")
     st.iframe(scene_html(profile, r), height=660)
