@@ -158,3 +158,18 @@ def test_every_secondary_input_sits_in_a_stage_group():
     in_groups = {path for _, _, controls in CONTROLS for path, *_ in controls}
     assert SECONDARY <= in_groups
     assert all(any(p not in SECONDARY for p, *_ in controls) for _, _, controls in CONTROLS)
+
+
+def test_demo_adding_trucks_and_loaders_in_turn_reaches_the_mill():
+    base = load_profile(PROFILE)
+    trucks, loaders = 1, 3
+    for _ in range(20):
+        r = run(apply_overrides(base, {"stages.hauling.truck_count": trucks, "stages.loading.loader_count": loaders}))
+        if r.bottleneck == "hauling":
+            trucks += 1
+        elif r.bottleneck == "stoping" and r.mucking.limited_by == "loaders":
+            loaders += 1
+        else:
+            break
+    assert (trucks, loaders) == (4, 9)
+    assert r.bottleneck == "milling"

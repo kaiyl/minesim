@@ -153,7 +153,8 @@ def test_one_loader_is_only_ever_at_one_stope(profile):
     assert all(a[1] <= b[0] + 1e-9 for a, b in zip(spans, spans[1:]))
 
 
-def test_demo_baseline_is_a_small_grid():
+def test_demo_baseline_grid_fits_the_mine_plan():
     base = load_profile(PROFILE)
-    assert (base.stages.stoping.active_stopes.value, base.stages.loading.loader_count.value) == (6, 3)
-    assert layout_for(base).cols * ROWS == 12
+    assert (base.stages.stoping.active_stopes.value, base.stages.loading.loader_count.value) == (20, 3)
+    assert layout_for(base).cols * ROWS == 42
+    assert layout_for(apply_overrides(base, {"stages.stoping.active_stopes": 6})).cols * ROWS == 12

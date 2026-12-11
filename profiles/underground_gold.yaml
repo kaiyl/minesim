@@ -106,9 +106,9 @@ stages:
     - cavity scans
     - shift reports
     active_stopes:
-      value: 6
+      value: 20
       unit: stopes
-      source: 'Demo baseline: a few stopes so the stope view is easy to follow. Peer mine NI 43-101 reports
+      source: 'Demo baseline: enough stopes that adding trucks and loaders in turn reaches the mill. Peer mine NI 43-101 reports
         suggest about 1,000 t/d per stope while mucking, so 20 to 25 stopes at full production'
       confidence: medium
       range:
