@@ -299,8 +299,10 @@ def math_section(profile, r):
                 if r.development_coverage <= 1.001:
                     st.caption(f"Crews are driving flat out at {rate:.0f} m/day. Development sets the pace.")
                 else:
+                    left = (f"{r.development_coverage - 1:.0%} to spare" if r.development_coverage <= 3
+                            else "lots to spare")
                     st.caption(f"Today's production needs {r.development_required_m:.0f} m of tunnel a day. Crews "
-                               f"can drive {rate:.0f}, so they have {r.development_coverage - 1:.0%} to spare.")
+                               f"can drive {rate:.0f}, so they have {left}.")
             if key == "hauling" and st.toggle("Where a truck's day goes", key="hours_hauling"):
                 hours_chart(r)
             if key == "milling":

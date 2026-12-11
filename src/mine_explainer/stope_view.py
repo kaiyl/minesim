@@ -90,9 +90,10 @@ def pace(profile: MineProfile, results: Results) -> Pace:
 
 
 def layout_for(profile: MineProfile) -> Layout:
-    # Show enough of the mine that the window never runs out of blocks before the sequence settles.
+    # Show enough of the mine that the window never runs out of blocks before the sequence settles,
+    # and no more, so a small mine reads as a small grid.
     active = profile.stages.stoping.active_stopes.value
-    cols = min(16, max(10, math.ceil(2 * active / ROWS)))
+    cols = min(16, max(4, math.ceil(2 * active / ROWS)))
     return Layout(cols + cols % 2)
 
 

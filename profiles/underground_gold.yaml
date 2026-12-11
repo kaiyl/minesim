@@ -106,10 +106,10 @@ stages:
     - cavity scans
     - shift reports
     active_stopes:
-      value: 24
+      value: 6
       unit: stopes
-      source: 'Derived from peer mine NI 43-101 reports: about 1,000 t/d per stope while mucking, so
-        20 to 25 stopes somewhere in their cycle'
+      source: 'Demo baseline: a few stopes so the stope view is easy to follow. Peer mine NI 43-101 reports
+        suggest about 1,000 t/d per stope while mucking, so 20 to 25 stopes at full production'
       confidence: medium
       range:
       - 1
@@ -182,9 +182,10 @@ stages:
     - Fleet management system
     - SAP PM
     loader_count:
-      value: 10
+      value: 3
       unit: loaders
-      source: 'Peer mine NI 43-101 reports: about one loader per 600 to 700 t/d of production'
+      source: 'Demo baseline: a few loaders to match the few stopes. Peer mine NI 43-101 reports run about
+        one loader per 600 to 700 t/d of production'
       confidence: medium
       range:
       - 1

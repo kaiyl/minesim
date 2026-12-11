@@ -5,14 +5,15 @@ import pytest
 
 from mine_explainer.context import load_profile
 from mine_explainer.engine import run
-from mine_explainer.stope_view import layout_for, pace, phases, round_starts, schedule, stope_view
+from mine_explainer.stope_view import ROWS, layout_for, pace, phases, round_starts, schedule, stope_view
 from mine_explainer.validate import apply_overrides
 
 PROFILE = Path(__file__).parent.parent / "profiles" / "underground_gold.yaml"
 
 
 # The demo baseline starts at one truck. These tests check how a fully equipped mine behaves.
-FULL_MINE = {"stages.hauling.truck_count": 10, "stages.hauling.cycle_min": 60}
+FULL_MINE = {"stages.hauling.truck_count": 10, "stages.hauling.cycle_min": 60,
+             "stages.stoping.active_stopes": 24, "stages.loading.loader_count": 10}
 
 
 def full_mine():
@@ -150,3 +151,9 @@ def test_one_loader_is_only_ever_at_one_stope(profile):
     spans = sorted(s for t in turns for s in t)
     assert spans
     assert all(a[1] <= b[0] + 1e-9 for a, b in zip(spans, spans[1:]))
+
+
+def test_demo_baseline_is_a_small_grid():
+    base = load_profile(PROFILE)
+    assert (base.stages.stoping.active_stopes.value, base.stages.loading.loader_count.value) == (6, 3)
+    assert layout_for(base).cols * ROWS == 12

@@ -5,14 +5,15 @@ import pytest
 
 from mine_explainer.context import load_profile
 from mine_explainer.engine import run
-from mine_explainer.scene import scene_html
+from mine_explainer.scene import scene_html, spare
 from mine_explainer.validate import apply_overrides
 
 PROFILE = Path(__file__).parent.parent / "profiles" / "underground_gold.yaml"
 
 
 # The demo baseline starts at one truck. These tests check how a fully equipped mine behaves.
-FULL_MINE = {"stages.hauling.truck_count": 10, "stages.hauling.cycle_min": 60}
+FULL_MINE = {"stages.hauling.truck_count": 10, "stages.hauling.cycle_min": 60,
+             "stages.stoping.active_stopes": 24, "stages.loading.loader_count": 10}
 
 
 def full_mine():
@@ -145,3 +146,9 @@ def test_the_bay_never_gives_more_buckets_than_the_gap_lets_the_loader_stock():
     k, load = load_plan(10, 0.8, 2.0, 4)
     assert k == 2 and load == pytest.approx(2 * 0.8 + 2 * 2.0)
     assert load_plan(6, 0.8, 2.0, 4) == (0, 8.0)
+
+
+def test_huge_spare_room_reads_as_words_not_a_silly_percent():
+    r = run(load_profile(PROFILE))
+    by = {x.key: x for x in r.stages}
+    assert spare(by["hoisting"], r.ore_milled_t) == "lots of spare room"

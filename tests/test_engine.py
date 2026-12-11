@@ -10,7 +10,8 @@ PROFILE = Path(__file__).parent.parent / "profiles" / "underground_gold.yaml"
 
 
 # The demo baseline starts at one truck. These tests check how a fully equipped mine behaves.
-FULL_MINE = {"stages.hauling.truck_count": 10, "stages.hauling.cycle_min": 60}
+FULL_MINE = {"stages.hauling.truck_count": 10, "stages.hauling.cycle_min": 60,
+             "stages.stoping.active_stopes": 24, "stages.loading.loader_count": 10}
 
 
 def full_mine():

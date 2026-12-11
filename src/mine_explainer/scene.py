@@ -1129,6 +1129,9 @@ def spare(res, through: float) -> str:
     if through <= 0:
         return "no ore moving"
     extra = res.ore_limit_t / through - 1
+    # Past 200% the exact figure stops meaning much: the stage is sized for a bigger mine.
+    if extra > 2:
+        return "lots of spare room"
     return "at the limit" if extra < 0.005 else f"{extra:.0%} spare"
 
 
