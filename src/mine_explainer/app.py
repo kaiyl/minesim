@@ -121,7 +121,7 @@ def sidebar(profile):
         if now is None:
             return ""
         if path == "market.gold_price_per_oz":
-            return ":blue-badge[Money only]"
+            return "Changes money only, not how much gold comes out."
         p = get_param(current, path)
         direction = -1 if path in LOWER_IS_BETTER else 1
         nudge = step / 100 if kind == "pct" else step
@@ -131,24 +131,22 @@ def sidebar(profile):
         except (ValueError, ZeroDivisionError):
             return ""
         if gain > now.oz_per_year * 0.001:
-            return f":red-badge[{'Lower' if direction < 0 else 'Raise'} it: more gold now]"
+            return f"{'Lower' if direction < 0 else 'Raise'} it for more gold right now."
         return ""
 
     def slider(path, label, kind, step):
         p = get_param(profile, path)
         low, high = p.range
-        # The tag goes above its own slider so it can't be read as belonging to the next one.
-        note = effect(path, kind, step)
-        if note:
-            st.markdown(note)
+        # Hints live in the slider's hover help, so the sidebar stays clean. Only sliders with
+        # something to say get the ? icon.
+        tip = " ".join(x for x in (effect(path, kind, step), HELP.get(path)) if x) or None
         if kind == "pct":
             st.slider(f"{label} (%)", round(low * 100), round(high * 100),
-                      round(p.value * 100), step, key=path, help=HELP.get(path))
+                      round(p.value * 100), step, key=path, help=tip)
         elif kind == "int":
-            st.slider(label, int(low), int(high), int(p.value), step, key=path, help=HELP.get(path))
+            st.slider(label, int(low), int(high), int(p.value), step, key=path, help=tip)
         else:
-            st.slider(label, float(low), float(high), float(p.value), float(step), key=path,
-                      help=HELP.get(path))
+            st.slider(label, float(low), float(high), float(p.value), float(step), key=path, help=tip)
 
     by_key = {x.key: x for x in now.stages} if now else {}
     with st.sidebar:
@@ -168,10 +166,7 @@ def sidebar(profile):
                 for path, label, kind, step in main:
                     slider(path, label, kind, step)
                 if more:
-                    # Folded away, so say on the fold when something inside would add gold today.
-                    helps = sum(bool(effect(path, kind, step)) for path, _, kind, step in more)
-                    fold = "Secondary inputs" + (f" · :red[{helps} help now]" if helps else "")
-                    with st.expander(fold):
+                    with st.expander("Secondary inputs"):
                         for path, label, kind, step in more:
                             slider(path, label, kind, step)
     return _current_overrides(profile)
