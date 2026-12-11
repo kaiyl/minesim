@@ -5,7 +5,7 @@ import pandas as pd
 import streamlit as st
 
 from mine_explainer.context import load_profile
-from mine_explainer.controls import CONTROLS, LEVER_PATHS
+from mine_explainer.controls import CONTROLS, HELP, LEVER_PATHS
 from mine_explainer.engine import change_cost, rank_levers, run
 from mine_explainer.formulas import Term, fmt, formulas
 from mine_explainer.numbers import explain
@@ -145,11 +145,12 @@ def sidebar(profile):
             st.markdown(note)
         if kind == "pct":
             st.slider(f"{label} (%)", round(low * 100), round(high * 100),
-                      round(p.value * 100), step, key=path)
+                      round(p.value * 100), step, key=path, help=HELP.get(path))
         elif kind == "int":
-            st.slider(label, int(low), int(high), int(p.value), step, key=path)
+            st.slider(label, int(low), int(high), int(p.value), step, key=path, help=HELP.get(path))
         else:
-            st.slider(label, float(low), float(high), float(p.value), float(step), key=path)
+            st.slider(label, float(low), float(high), float(p.value), float(step), key=path,
+                      help=HELP.get(path))
 
     by_key = {x.key: x for x in now.stages} if now else {}
     with st.sidebar:
@@ -171,6 +172,9 @@ def sidebar(profile):
                 st.markdown(head)
                 for path, label, kind, step in controls:
                     slider(path, label, kind, step)
+                # The stope count is a planning setting, so it lives in More levers. Point to it when it matters.
+                if hot and stages == ["stoping"]:
+                    st.caption("More stopes at once: see **Stopes in the mine plan** under More levers.")
     return _current_overrides(profile)
 
 

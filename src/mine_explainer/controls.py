@@ -5,7 +5,6 @@ CONTROLS = [
         ("stages.development.rate_m_per_day", "Tunnel advance (m/day)", "int", 1),
     ]),
     ("Stoping and mucking", ["stoping"], [
-        ("stages.stoping.active_stopes", "Stopes in progress at once", "int", 1),
         ("stages.loading.loader_count", "Loaders (they muck the stopes)", "int", 1),
     ]),
     ("Hauling", ["hauling"], [
@@ -31,6 +30,7 @@ CONTROLS = [
     ]),
     # Still adjustable, just tucked away so the main story stays simple.
     ("More levers", [], [
+        ("stages.stoping.active_stopes", "Stopes in the mine plan", "int", 1),
         ("stages.stoping.stope_tonnes", "Ore per stope (t)", "int", 1000),
         ("stages.stoping.cure_days", "Paste cure time (days)", "int", 1),
         ("stages.stoping.dilution", "Waste rock mixed in", "pct", 1),
@@ -38,5 +38,11 @@ CONTROLS = [
         ("time.blast_clearance_hours", "Blasting and re-entry (h/day)", "float", 0.25),
     ]),
 ]
+
+# Hover text for sliders that need more than their label.
+HELP = {
+    "stages.stoping.active_stopes": "How many stopes the mine plan works at once. Planners set it, but "
+                                    "more needs tunnels driven ahead, fresh air and crews to work them.",
+}
 
 LEVER_PATHS = {path for _, _, controls in CONTROLS for path, *_ in controls}
