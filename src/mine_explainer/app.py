@@ -66,9 +66,14 @@ section[data-testid="stSidebar"] [class*="st-key-grp"] > div:first-child [data-t
 section[data-testid="stSidebar"] [data-testid="stSlider"] { margin-bottom: 0.5rem; }
 h1 { font-weight: 800 !important; letter-spacing: -0.02em; }
 h2, h3 { font-weight: 700 !important; letter-spacing: -0.01em; }
-[data-testid="stMetric"] { background: #ffffff; box-shadow: 0 1px 3px rgba(20, 30, 50, 0.06); }
-[data-testid="stMetricValue"] { font-weight: 700; }
-[data-testid="stMetricLabel"] p { color: #6b7785; font-size: 0.85rem; }
+/* The four numbers read like a game HUD: dark panel, gold figures. */
+[data-testid="stMetric"] { background: #1b2a3a; border-color: #1b2a3a !important;
+                           box-shadow: 0 2px 6px rgba(20, 30, 50, 0.18); }
+[data-testid="stMetricValue"] { font-weight: 700; color: #f5c542; font-variant-numeric: tabular-nums; }
+[data-testid="stMetricLabel"] p { color: #b8c4d0; font-size: 0.8rem; text-transform: uppercase;
+                                  letter-spacing: 0.05em; }
+[data-testid="stMetricLabel"] svg { color: #b8c4d0; }
+[class*="st-key-advisor"] { background: #fff8e1; border-color: #f5c542 !important; }
 </style>"""
 
 LOWER_IS_BETTER = {"stages.stoping.dilution", "stages.stoping.cure_days", "stages.hauling.cycle_min",
@@ -78,6 +83,16 @@ LOWER_IS_BETTER = {"stages.stoping.dilution", "stages.stoping.cure_days", "stage
 def base_profile():
     # Not cached: a cached profile outlives code reloads and its classes stop matching.
     return load_profile(PROFILE_PATH)
+
+
+ADVICE = {
+    "development": "We can't open new ore fast enough. Drive the tunnels faster before anything else.",
+    "stoping": "Not enough stopes are ready. Mine more at once, add loaders, or cut the paste cure time.",
+    "hauling": "The trucks can't keep up and ore is piling up at the loaders. Add trucks, load them fuller, "
+               "or cut the round trip.",
+    "hoisting": "The shaft is the choke point. Get hoist uptime up before buying a bigger hoist.",
+    "milling": "The mill is full and ore is stacking up on surface. Raise the mill rate or its uptime.",
+}
 
 
 def money(x: float) -> str:
@@ -340,13 +355,13 @@ def math_section(profile, r):
 
 
 def main():
-    st.set_page_config(page_title="Mine Explainer", layout="wide")
+    st.set_page_config(page_title="MineSim", page_icon="⛏️", layout="wide")
     base = base_profile()
     overrides = sidebar(base)
     profile = apply_overrides(base, overrides)
 
-    st.title(base.mine.name)
-    st.caption(f"{base.mine.method}. {base.mine.description}")
+    st.title("⛏️ MineSim")
+    st.caption(f"**{base.mine.name}** · {base.mine.method}. {base.mine.description}")
 
     issues = validate(profile)
     for issue in issues:
@@ -393,9 +408,10 @@ def main():
         st.caption(f"Cost and margin include about **{money(abs(extra))} a year** for {what}, using the rough "
                    "lever costs in The math › Money. Big changes would also need capital, ventilation, power and "
                    "permits that this model leaves out.")
-    st.markdown("**Start here.** Ore goes from the stopes, up the ramp by truck, up the shaft, and into the mill. "
-                "The :red[red stage] limits the whole mine. Change its levers in the sidebar and watch the red "
-                "move to the next stage.")
+    with st.container(border=True, key="advisor"):
+        st.markdown(f"👷 **Superintendent:** {ADVICE[r.bottleneck]}")
+        st.caption("Ore goes from the stopes, up the ramp by truck, up the shaft and into the mill. The red stage "
+                   "limits the whole mine. Change its levers in the sidebar and watch the red move.")
     st.iframe(scene_html(profile, r), height=660)
 
     st.subheader("What to fix first")

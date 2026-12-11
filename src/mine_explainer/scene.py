@@ -396,6 +396,14 @@ PAGE = Template("""
   #mineView svg { transition: opacity 0.3s; }
   #mineView.dim svg { opacity: 0.4; }
   .daybar { cursor: pointer; }
+  .news { position: absolute; left: 50%; top: 46px; transform: translateX(-50%); display: flex; gap: 8px;
+          align-items: center; background: #1b2a3a; color: #fff; font-size: 12px; padding: 5px 12px 5px 6px;
+          border-radius: 999px; box-shadow: 0 2px 8px rgba(0,0,0,0.15); white-space: nowrap; }
+  .news b { background: #f5b301; color: #1b2a3a; font-size: 10px; letter-spacing: 0.06em; padding: 2px 7px;
+            border-radius: 999px; }
+  #newsTxt { transition: opacity 0.3s; }
+  .poured { margin-top: 5px; padding-top: 5px; border-top: 1px dashed #dde3ea; font-size: 12px; }
+  .poured b { color: #9a6a00; }
   .tip { position: absolute; pointer-events: none; background: #1b2a3a; color: #fff; font-size: 12px;
          line-height: 1.4; padding: 6px 9px; border-radius: 7px; max-width: 260px; display: none; z-index: 5;
          box-shadow: 0 4px 14px rgba(0,0,0,0.2); }
@@ -459,6 +467,7 @@ PAGE = Template("""
     <div class="card" id="card"></div>
     <div class="clock" id="clock"></div>
     <div class="tip" id="tip"></div>
+    <div class="news" id="news"><b>MINE NEWS</b><span id="newsTxt"></span></div>
     <div class="controls">
       <button id="tour">&#9654; Tour the mine</button>
       <button id="prev">&#8249;</button>
@@ -522,7 +531,7 @@ PAGE = Template("""
   const SPEEDS = [["Slow", DATA.day.seconds * 2.5], ["Normal", DATA.day.seconds], ["Fast", DATA.day.seconds / 3]];
   clock.innerHTML = '<div id="clockTxt"></div><div class="daybar" id="daybar">' +
     DATA.day.events.map(e => '<span style="left:' + (e.from / 24 * 100) + '%;width:' + ((e.to - e.from) / 24 * 100) + '%"></span>').join("") +
-    '<i id="dayMark"></i></div><div class="dayleg"><span>06:00</span><span>Working ' + worked.toFixed(1).replace(".0", "") +
+    '<i id="dayMark"></i></div><div class="poured" id="poured"></div><div class="dayleg"><span>06:00</span><span>Working ' + worked.toFixed(1).replace(".0", "") +
     ' of 24 h &#183; orange = stopped</span><span>06:00</span></div>' +
     '<div class="daybtns"><button id="dayPP">&#10074;&#10074;</button><button id="dayBack" title="Previous stop">&#8249; Back</button>' +
     '<button id="dayNext" title="Next stop">Next &#8250;</button><span class="sp">' +
@@ -568,7 +577,22 @@ PAGE = Template("""
     clockTxt.innerHTML = "&#128336; <b>" + String(hh).padStart(2, "0") + ":" + String(mm).padStart(2, "0") +
       "</b> " + shift + " &#183; " + (ev ? "<b>" + ev.label + "</b>" : "working");
     dayMark.style.left = (h / 24 * 100).toFixed(2) + "%";
+    // Gold only pours in working hours, so the counter stalls during the orange stops.
+    const idle = DATA.day.events.reduce((a, e) => a + Math.max(0, Math.min(h, e.to) - e.from), 0);
+    const oz = DATA.news.ozDay * (h - idle) / worked;
+    poured.innerHTML = "&#129351; Poured today: <b>" + Math.round(oz).toLocaleString() + " oz</b> &#183; $$" +
+      (oz * DATA.news.price / 1e6).toFixed(1) + "M";
+    if (ev && ev !== lastEv) say("&#128226; " + ev.label);
+    lastEv = ev;
   }
+  const poured = document.getElementById("poured"), newsTxt = document.getElementById("newsTxt");
+  let lastEv = null, newsI = 0, newsAt = 0;
+  function say(html) { newsTxt.innerHTML = html; newsAt = performance.now(); }
+  setInterval(() => {
+    if (performance.now() - newsAt < 5500) return;
+    say(DATA.news.items[newsI++ % DATA.news.items.length]);
+  }, 500);
+  say(DATA.news.items[newsI++]);
   setInterval(dayTick, 100); dayTick();
 
   const tip = document.getElementById("tip");
@@ -807,6 +831,29 @@ def _day(profile: MineProfile) -> dict:
     return {"seconds": DAY_SECONDS, "events": [e for e in events if e["to"] > e["from"]]}
 
 
+HEADLINES = {
+    "development": "&#9935;&#65039; Tunnels can't open new ore fast enough. Development is the bottleneck",
+    "stoping": "&#128165; Not enough stopes ready to muck. Stoping is the bottleneck",
+    "hauling": "&#128666; Ore piling up at the loaders while trucks catch up. Hauling is the bottleneck",
+    "hoisting": "&#127959;&#65039; Queue at the shaft. Hoisting is the bottleneck",
+    "milling": "&#9881;&#65039; Stockpile growing on surface. The mill is the bottleneck",
+}
+
+
+def _news(profile: MineProfile, r: Results, down: int) -> dict:
+    s = profile.stages
+    busy = {x.key: x.utilization for x in r.stages}
+    items = [
+        HEADLINES[r.bottleneck],
+        f"&#128295; {down} of {s.hauling.truck_count.value:.0f} trucks in the workshop today",
+        f"&#129351; Gold at ${profile.market.gold_price_per_oz.value:,.0f} an ounce",
+        f"&#127959;&#65039; Hoist running {busy['hoisting']:.0%} busy, mill {busy['milling']:.0%} busy",
+        f"&#129704; {s.stoping.active_stopes.value * busy['stoping']:.0f} of {s.stoping.active_stopes.value:.0f} "
+        "stopes working",
+    ]
+    return {"items": items, "ozDay": r.oz_recovered_per_day, "price": profile.market.gold_price_per_oz.value}
+
+
 def _tips(profile: MineProfile, r: Results, down: int) -> list[list[str]]:
     """Hover text for parts of the drawing. Most specific first: the first match wins."""
     s = profile.stages
@@ -914,6 +961,6 @@ def scene_html(profile: MineProfile, r: Results) -> str:
         svg=svg, pills="\n".join(pills), stopeview=stope_html,
         stopetag='<span class="tabtag"></span>' if r.bottleneck == "stoping" else "", stopedata=json.dumps(stope_data),
         data=json.dumps({"stages": stages, "bottleneck": r.bottleneck, "day": _day(profile),
-                         "tips": _tips(profile, r, down)}),
+                         "tips": _tips(profile, r, down), "news": _news(profile, r, down)}),
         order=json.dumps(ORDER),
     )
