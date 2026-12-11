@@ -36,7 +36,7 @@ CONTROLS = [
     ]),
 ]
 
-# Sliders that sit in a folded "Secondary inputs" section of their group: usually set by the mine
+# Sliders that sit in a folded "Assumptions" section of their group: usually set by the mine
 # plan or the equipment, rather than the first thing a manager would change.
 SECONDARY = {
     "stages.stoping.active_stopes",

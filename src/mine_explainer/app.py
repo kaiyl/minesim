@@ -166,7 +166,7 @@ def sidebar(profile):
                 for path, label, kind, step in main:
                     slider(path, label, kind, step)
                 if more:
-                    with st.expander("Secondary inputs"):
+                    with st.expander("Assumptions"):
                         for path, label, kind, step in more:
                             slider(path, label, kind, step)
     return _current_overrides(profile)
