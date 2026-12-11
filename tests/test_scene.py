@@ -47,7 +47,7 @@ def test_loader_waits_when_trucks_are_the_limit_and_trucks_queue_when_loaders_ar
     short = apply_overrides(profile, {"stages.loading.loader_count": 3})
     html = scene_html(short, run(short))
     assert "loaders can't fill them any faster" in html
-    assert "remuck bay" not in html
+    assert "Loader fills the remuck bay" not in html
 
 
 def test_one_truck_is_drawn_once_and_parks_at_the_loader(profile):
@@ -118,3 +118,22 @@ def test_stopes_waiting_on_development_say_so(profile):
 def test_loader_stocks_the_bay_when_a_trip_just_fits(profile):
     q = apply_overrides(profile, {"stages.hauling.truck_count": 1, "stages.hauling.cycle_min": 20})
     assert "Loader fills the remuck bay" in scene_html(q, run(q))
+
+
+def test_every_moving_truck_stops_at_a_loader_and_two_trucks_use_two_levels(profile):
+    for n in (1, 2, 10):
+        q = apply_overrides(profile, {"stages.hauling.truck_count": n})
+        html = scene_html(q, run(q))
+        dwells = [float(x) for x in re.findall(r'keyPoints="0;0;0.5;1" keyTimes="0;([\d.]+);', html)]
+        assert len(dwells) == html.count('class="truck"') and all(d > 0 for d in dwells)
+    two = apply_overrides(profile, {"stages.hauling.truck_count": 2, "stages.hauling.cycle_min": 20})
+    html = scene_html(two, run(two))
+    assert 'href="#haulpath0"' in html and 'href="#haulpath1"' in html
+
+
+def test_the_bay_never_gives_more_buckets_than_the_gap_lets_the_loader_stock():
+    from mine_explainer.scene import load_plan
+    assert load_plan(21, 0.8, 4.2, 4) == (4, pytest.approx(3.2))
+    k, load = load_plan(10, 0.8, 2.0, 4)
+    assert k == 2 and load == pytest.approx(2 * 0.8 + 2 * 2.0)
+    assert load_plan(6, 0.8, 2.0, 4) == (0, 8.0)

@@ -60,8 +60,8 @@ def _stoping_area(active: int, busy: float, bottleneck: str = "") -> str:
         label, w = f"{busy:.0f} working, {active - round(busy)} waiting on {WAITING_ON[bottleneck]}", 230
     out.append(f"""
     <g>
-      <rect x="{695 - w / 2:.0f}" y="384" width="{w}" height="28" rx="8" fill="#fff" stroke="#c9b98a" filter="url(#shadow)"/>
-      <text x="695" y="402" class="lbl" style="font-size:12px;font-weight:700;fill:#1b2a3a">{label}</text>
+      <rect x="{695 - w / 2:.0f}" y="341" width="{w}" height="28" rx="8" fill="#fff" stroke="#c9b98a" filter="url(#shadow)"/>
+      <text x="695" y="359" class="lbl" style="font-size:12px;font-weight:700;fill:#1b2a3a">{label}</text>
     </g>""")
     return "\n".join(out)
 
@@ -73,26 +73,33 @@ def haul_seconds(cycle_min: float) -> float:
     return max(8.0, cycle_min * 0.35)
 
 
-def _trucks(count: int, cycle_min: float, payload_fill: float, dwell: float = 0.0) -> str:
-    # dwell: share of each loop a truck spends parked at the loader, drawn there by _loading.
-    fwd = [(470, 500), (230, 500), (340, 455), (230, 410), (340, 365), (230, 320), (845, 320)]
-    path = "M" + " L".join(f"{x},{y}" for x, y in fwd + fwd[-2::-1])
-    dur = haul_seconds(cycle_min)
-    n = count
+# Loading points drawn in the scene, bottom level first. Each truck goes to one of them in turn.
+LEVELS = (500, 410)
+
+
+def _haul_path(y: int) -> list[tuple[int, int]]:
+    # From the loading point out to the ramp, up to the haul level and across to the shaft.
+    ramp = [(230, 500), (340, 455), (230, 410), (340, 365), (230, 320)]
+    start = next(i for i, (_, ry) in enumerate(ramp) if ry == y)
+    return [(TRUCK_X, y)] + ramp[start:] + [(845, 320)]
+
+
+def _trucks(plan: list[tuple[int, float, float]], dur: float, payload_fill: float) -> str:
+    """plan: for each truck, its loading level, when its loop starts, and the share of the loop it
+    spends parked at the loader (drawn there by _loading_point, so the truck hides meanwhile)."""
+    out = []
+    for j, y in enumerate(LEVELS):
+        fwd = _haul_path(y)
+        path = "M" + " L".join(f"{x},{py}" for x, py in fwd + fwd[-2::-1])
+        out.append(f'<path d="{path}" fill="none" stroke="none" id="haulpath{j}"/>')
+    if not plan:
+        return "".join(out) + '<text x="120" y="392" class="lbl">every truck is waiting</text>'
     bed_h = 6 * min(payload_fill, 1.1)
-    k = dwell + LOADED_SHARE * (1 - dwell)
-    out = [f'<path d="{path}" fill="none" stroke="none" id="haulpath"/>']
-    if n == 0:
-        return out[0] + '<text x="120" y="392" class="lbl">every truck is waiting</text>'
-    for i in range(n):
-        begin = -i * dur / n
-        loaded = _window(dwell, k, dur, begin) if dwell else _window(0, k, dur, begin)
-        hide = _window(dwell, 1, dur, begin) if dwell else ""
-        motion = (f'keyPoints="0;0;0.5;1" keyTimes="0;{dwell:.4f};{k:.4f};1"' if dwell
-                  else f'keyPoints="0;0.5;1" keyTimes="0;{k:.4f};1"')
+    for j, begin, dwell in plan:
+        k = dwell + LOADED_SHARE * (1 - dwell)
         out.append(f"""
-        <g class="truck">{hide}
-          <g opacity="1">{loaded}
+        <g class="truck">{_window(dwell, 1, dur, begin)}
+          <g opacity="1">{_window(dwell, k, dur, begin)}
             <rect x="-14" y="-12" width="21" height="6" fill="none" stroke="#7d8a97" stroke-dasharray="2 1.5"/>
             <rect x="-14" y="{-6 - bed_h:.1f}" width="21" height="{bed_h:.1f}" fill="#c9a94f"/>
             <circle cx="-18" cy="-3" r="1.5" fill="#9aa5b1">
@@ -103,16 +110,16 @@ def _trucks(count: int, cycle_min: float, payload_fill: float, dwell: float = 0.
           <rect x="-15" y="-6" width="30" height="9" rx="2" fill="#2f80ed"/>
           <rect x="9" y="-12" width="7" height="7" rx="1" fill="#1f5fbf"/>
           <circle cx="-9" cy="4" r="3" fill="#33414f"/><circle cx="9" cy="4" r="3" fill="#33414f"/>
-          <animateMotion dur="{dur:.1f}s" begin="{begin:.1f}s" repeatCount="indefinite"
-                         {motion} calcMode="linear">
-            <mpath href="#haulpath"/>
+          <animateMotion dur="{dur:.2f}s" begin="{begin:.2f}s" repeatCount="indefinite"
+                         keyPoints="0;0;0.5;1" keyTimes="0;{dwell:.4f};{k:.4f};1" calcMode="linear">
+            <mpath href="#haulpath{j}"/>
           </animateMotion>
         </g>
         <circle cx="862" cy="318" r="3.5" fill="#b8963d" opacity="0">
           <animate attributeName="opacity" values="0;0;1;0;0" keyTimes="0;{k - 0.01:.3f};{k:.3f};{k + 0.06:.3f};1"
-                   dur="{dur:.1f}s" begin="{begin:.1f}s" repeatCount="indefinite"/>
+                   dur="{dur:.2f}s" begin="{begin:.2f}s" repeatCount="indefinite"/>
           <animate attributeName="cy" values="318;318;318;360;360" keyTimes="0;{k - 0.01:.3f};{k:.3f};{k + 0.06:.3f};1"
-                   dur="{dur:.1f}s" begin="{begin:.1f}s" repeatCount="indefinite"/>
+                   dur="{dur:.2f}s" begin="{begin:.2f}s" repeatCount="indefinite"/>
         </circle>""")
     return "\n".join(out)
 
@@ -217,9 +224,9 @@ def _stope_blasts(bs: float) -> str:
     return "".join(out)
 
 
-def _truck_parked(x: float, extra: str = "") -> str:
+def _truck_parked(x: float, extra: str = "", y: float = 500) -> str:
     return f"""
-    <g transform="translate({x},500) scale(-1,1)">{extra}
+    <g transform="translate({x},{y}) scale(-1,1)">{extra}
       <rect x="-15" y="-6" width="30" height="9" rx="2" fill="#2f80ed"/>
       <rect x="9" y="-12" width="7" height="7" rx="1" fill="#1f5fbf"/>
       <circle cx="-9" cy="4" r="3" fill="#33414f"/><circle cx="9" cy="4" r="3" fill="#33414f"/>
@@ -246,99 +253,119 @@ def _workshop(down: int, trucks_total: int, uptime: float) -> str:
   </g>"""
 
 
-def _bed(n: int, payload_fill: float, dumps: list[float], T: float) -> str:
+def _bed(n: int, payload_fill: float, dumps: list[float], T: float, begin: float = 0) -> str:
     full = 6 * min(payload_fill, 1.1)
     heights = ";".join(["0"] + [f"{full * (k + 1) / n:.2f}" for k in range(n)])
     ys = ";".join(["-6"] + [f"{-6 - full * (k + 1) / n:.2f}" for k in range(n)])
+    timing = f'keyTimes="0;{_times(dumps)}" calcMode="discrete" dur="{T:.2f}s" begin="{begin:.2f}s" repeatCount="indefinite"'
     return f"""
       <g>
         <rect x="-14" y="-12" width="21" height="6" fill="none" stroke="#7d8a97" stroke-dasharray="2 1.5"/>
         <rect x="-14" y="-6" width="21" height="0" fill="#c9a94f">
-          <animate attributeName="height" values="{heights}" keyTimes="0;{_times(dumps)}" calcMode="discrete"
-                   dur="{T:.2f}s" repeatCount="indefinite"/>
-          <animate attributeName="y" values="{ys}" keyTimes="0;{_times(dumps)}" calcMode="discrete"
-                   dur="{T:.2f}s" repeatCount="indefinite"/>
+          <animate attributeName="height" values="{heights}" {timing}/>
+          <animate attributeName="y" values="{ys}" {timing}/>
         </rect>
       </g>"""
 
 
-def _leave_bubble(payload_fill: float, start: float, end: float, T: float) -> str:
+def _leave_bubble(payload_fill: float, y: float, start: float, end: float, T: float, begin: float) -> str:
     if payload_fill < 0.95:
-        return _bubble(468, 488, "warn", f"Leaving {payload_fill:.0%} full", start, end, T)
-    return _bubble(468, 488, "check", f"Full load, {payload_fill:.0%}", start, end, T)
+        return _bubble(TRUCK_X - 2, y - 12, "warn", f"Leaving {payload_fill:.0%} full", start, end, T, begin)
+    return _bubble(TRUCK_X - 2, y - 12, "check", f"Full load, {payload_fill:.0%}", start, end, T, begin)
 
 
 LOAD_PASS_MIN = 1.5  # Judgment: one bucket from the remuck bay into a truck parked beside it.
 MIN_PASS_S = 0.8  # Real loading is quick next to a 60 min round trip, so stretch it enough to watch.
-BAY_X, POINT_X, DUMP_X = 546, 585, 500
+TRUCK_X, DUMP_X, BAY_X, POINT_X = 470, 500, 546, 585
 
 
-def _loading_truck_limited(period: float, pass_s: float, trip_s: float, passes: int,
-                           payload_fill: float) -> str:
-    # Trucks are the limit, so the loader has time between trucks. It loads the truck from the
-    # remuck bay, then refills the bay from the drawpoint and waits once the bay holds a truckload.
-    n = max(1, passes)
-    T = max(period, n * pass_s)
-    load = n * pass_s / T
-    stocked = min(n, int((1 - load) * T / trip_s + 1e-6))
-    home = BAY_X if stocked else POINT_X
+def load_plan(period: float, pass_s: float, trip_s: float, n: int) -> tuple[int, float]:
+    """How many of a truck's n buckets come from the remuck bay, and how long loading takes.
+    Every bucket trams once from the drawpoint. Stocking the bay costs the loader an extra short pass
+    per bucket but lets the truck load fast, so the loader stocks as much as the gap between trucks allows."""
+    if n * trip_s > period + 1e-9:
+        return 0, n * trip_s
+    k = min(n, int((period - n * trip_s) / pass_s + 1e-6))
+    return k, k * pass_s + (n - k) * trip_s
+
+
+def _loading_point(y: int, T: float, begin: float, pass_s: float, trip_s: float, n: int,
+                   payload_fill: float, detail: bool) -> str:
+    # One loader and its truck spot. The truck takes what the bay holds, the rest comes straight from
+    # the drawpoint on longer trips. Between trucks the loader refills the bay, then waits.
+    n = max(1, n)
+    k, load_s = load_plan(T, pass_s, trip_s, n)
+    load = load_s / T
+    home = BAY_X if k else POINT_X
     xs, kt, flip, flip_t, ore, dumps = [], [], [], [], [], []
-    pile_t, pile = [0.0], [stocked]
+    bay_t, bay = [0.0], [k]
+    point_t, point = [0.0], [n]
+    t = 0.0
     for i in range(n):
-        a, w = i * pass_s / T, pass_s / T
-        at = lambda f: a + f * w
-        xs += [f"{home},500", f"{home},500", f"{DUMP_X},500", f"{DUMP_X},500", f"{home},500"]
-        kt += [at(0), at(0.15), at(0.45), at(0.55), at(0.85)]
-        flip += ["1,1", "-1,1", "1,1"]
-        flip_t += [at(0), at(0.15), at(0.55)]
+        from_bay = i < k
+        w = (pass_s if from_bay else trip_s) / T
+        start = BAY_X if from_bay else POINT_X
+        at = lambda f, a=t: a + f * w
+        xs.extend([f"{start},{y}", f"{start},{y}", f"{DUMP_X},{y}", f"{DUMP_X},{y}", f"{start},{y}"])
+        kt.extend([at(0), at(0.15), at(0.45), at(0.55), at(0.85)])
+        flip.extend(["1,1", "-1,1", "1,1"])
+        flip_t.extend([at(0), at(0.15), at(0.55)])
         ore.append((at(0.12), at(0.5)))
         dumps.append(at(0.5))
-        if i < stocked:
-            pile_t.append(at(0.12))
-            pile.append(stocked - i - 1)
-    for j in range(stocked):
-        a, w = load + j * trip_s / T, trip_s / T
-        at = lambda f: a + f * w
-        xs += [f"{BAY_X},500", f"{POINT_X},500", f"{POINT_X},500", f"{BAY_X},500", f"{BAY_X},500"]
-        kt += [at(0), at(0.3), at(0.45), at(0.75), at(1)]
-        flip += ["1,1", "-1,1", "1,1"]
-        flip_t += [at(0), at(0.45), at(0.9)]
+        if from_bay:
+            bay_t.append(at(0.12)); bay.append(k - i - 1)
+        else:
+            point_t.append(at(0.12)); point.append(point[-1] - 1)
+        t += w
+    for j in range(k):
+        w = trip_s / T
+        at = lambda f, a=t: a + f * w
+        xs.extend([f"{BAY_X},{y}", f"{POINT_X},{y}", f"{POINT_X},{y}", f"{BAY_X},{y}", f"{BAY_X},{y}"])
+        kt.extend([at(0), at(0.3), at(0.45), at(0.75), at(1)])
+        flip.extend(["1,1", "-1,1", "1,1"])
+        flip_t.extend([at(0), at(0.45), at(0.9)])
         ore.append((at(0.42), at(0.8)))
-        pile_t.append(at(0.8))
-        pile.append(j + 1)
-    xs.append(f"{home},500")
+        point_t.append(at(0.42)); point.append(point[-1] - 1)
+        bay_t.append(at(0.8)); bay.append(j + 1)
+        t += w
+    xs.append(f"{home},{y}")
     kt.append(1)
-    stock_end = load + stocked * trip_s / T
+    stock_end = t
+    B = f'begin="{begin:.2f}s"'
 
-    pile_ry = ";".join(f"{(2 + 5 * p / n) if p else 0:.2f}" for p in pile)
+    def steps(attr, values, kts):
+        return (f'<animate attributeName="{attr}" values="{";".join(values)}" keyTimes="{_times(kts)}" '
+                f'calcMode="discrete" dur="{T:.2f}s" {B} repeatCount="indefinite"/>')
+
+    bay_ry = [f"{(2 + 5 * p / n) if p else 0:.2f}" for p in bay]
+    point_ry = [f"{2.5 + 4.5 * p / n:.2f}" for p in point]
     parts = [
-        f'<rect x="{BAY_X - 16}" y="504" width="32" height="20" rx="3" fill="#cfd6de"/>',
-        f'<ellipse cx="{BAY_X}" cy="518" rx="13" ry="0" fill="#b8963d">'
-        f'<animate attributeName="ry" values="{pile_ry}" keyTimes="{_times(pile_t)}" calcMode="discrete" '
-        f'dur="{T:.2f}s" repeatCount="indefinite"/></ellipse>',
-        f'<text x="{BAY_X}" y="534" class="lbl" style="font-size:9px">remuck bay</text>',
-        f'<g>{_window(0, load, T)}{_truck_parked(470, _bed(n, payload_fill, dumps, T))}</g>',
-        _leave_bubble(payload_fill, dumps[max(n - 2, 0)], load, T),
+        f'<rect x="{BAY_X - 16}" y="{y + 4}" width="32" height="20" rx="3" fill="#cfd6de"/>',
+        f'<ellipse cx="{BAY_X}" cy="{y + 18}" rx="13" ry="0" fill="#b8963d">{steps("ry", bay_ry, bay_t)}</ellipse>',
+        f'<ellipse cx="614" cy="{y}" rx="14" ry="7" fill="#b8963d">{steps("ry", point_ry, point_t)}</ellipse>',
+        f'<g>{_window(0, load, T, begin)}{_truck_parked(TRUCK_X, _bed(n, payload_fill, dumps, T, begin), y)}</g>',
     ]
-    if stocked:
-        parts.append(_bubble(BAY_X, 488, "clock", "No truck. Loader fills the remuck bay",
-                             load + 0.01, min(load + trip_s / T, stock_end), T))
-    if 1 - stock_end > 1.5 / T:
-        text = "Bay full. Loader waits for a truck" if stocked == n else "Loader waits for the next truck"
-        parts.append(_bubble(BAY_X, 488, "pause", text, stock_end + 0.01, 1, T))
+    if detail:
+        parts.append(f'<text x="{BAY_X}" y="{y + 34}" class="lbl" style="font-size:9px">remuck bay</text>')
+        parts.append(_leave_bubble(payload_fill, y, dumps[max(n - 2, 0)], load, T, begin))
+        if k:
+            parts.append(_bubble(BAY_X, y - 12, "clock", "No truck. Loader fills the remuck bay",
+                                 load + 0.01, min(load + trip_s / T, stock_end), T, begin))
+        if 1 - stock_end > 1.5 / T:
+            text = "Bay full. Loader waits for a truck" if k == n else "Loader waits for the next truck"
+            parts.append(_bubble(BAY_X, y - 12, "pause", text, stock_end + 0.01, 1, T, begin))
     bucket = "".join(
-        f'<rect x="14" y="-12" width="7" height="4" fill="#c9a94f" opacity="0">{_window(a, b, T)}</rect>'
+        f'<rect x="14" y="-12" width="7" height="4" fill="#c9a94f" opacity="0">{_window(a, b, T, begin)}</rect>'
         for a, b in ore)
     return f"""
   <g class="stage" data-stage="stoping">
-    <ellipse cx="614" cy="500" rx="14" ry="6" fill="#b8963d"/>
     {"".join(parts)}
-    <g>
+    <g transform="translate({home},{y})">
       <animateTransform attributeName="transform" type="translate"
-                        values="{";".join(xs)}" keyTimes="{_times(kt)}" dur="{T:.2f}s" repeatCount="indefinite"/>
+                        values="{";".join(xs)}" keyTimes="{_times(kt)}" dur="{T:.2f}s" {B} repeatCount="indefinite"/>
       <g>
         <animateTransform attributeName="transform" type="scale" values="{";".join(flip)}" keyTimes="{_times(flip_t)}"
-                          calcMode="discrete" dur="{T:.2f}s" repeatCount="indefinite"/>
+                          calcMode="discrete" dur="{T:.2f}s" {B} repeatCount="indefinite"/>
         {_loader_shape()}
         {bucket}
       </g>
@@ -346,60 +373,19 @@ def _loading_truck_limited(period: float, pass_s: float, trip_s: float, passes: 
   </g>"""
 
 
-def _loading(cycle_min: float, passes: int, payload_fill: float, idle_trucks: int, loaders_short: bool) -> str:
-    d = max(4.0, cycle_min * 0.8)
-    n = max(1, passes)
-    slots = n
-    T = slots * d
-    dumps = [(k + 0.5) / slots for k in range(n)]
-    gone = (n - 0.2) / slots
-    parts = [f'<g>{_window(0, gone, T)}{_truck_parked(470, _bed(n, payload_fill, dumps, T))}</g>',
-             _leave_bubble(payload_fill, (n - 0.5) / slots + 0.01, gone, T)]
+def _spare_trucks(idle: int, loaders_short: bool) -> str:
     # Trucks the mine doesn't need right now sit in line here, so the queue is the spare hauling capacity.
-    shown = min(idle_trucks, 5)
-    parts += [f'<g class="truck-parked">{_truck_parked(437 - 33 * i)}</g>' for i in range(shown)]
-    if idle_trucks:
-        more = f" (+{idle_trucks - shown} more)" if idle_trucks > shown else ""
-        why = ("loaders can't fill them any faster" if loaders_short
-               else "the rest of the mine can't take more ore")
-        # Starts right of the dashed tunnel down to the development heading, haloed so it reads over the stopes.
-        parts.append(f'<text x="352" y="526" class="phase" style="text-anchor:start;paint-order:stroke;'
-                     f'stroke:#eef1f4;stroke-width:4px;stroke-linejoin:round">'
-                     f'{idle_trucks} spare trucks parked{more}. Nothing to haul: {why}</text>')
-
-    # The loader's trips: out to the truck and back for each bucket.
-    xs, kt, flip, flip_t, ore = [], [], [], [], []
-    for k in range(slots):
-        a = k / slots
-        at = lambda f: a + f / slots
-        xs += ["585,500", "585,500", "500,500", "500,500", "585,500"]
-        kt += [at(0), at(0.15), at(0.45), at(0.55), at(0.85)]
-        flip += ["1,1", "-1,1", "1,1"]
-        flip_t += [at(0), at(0.15), at(0.55)]
-        ore += [(at(0.12), at(0.5))]
-    xs.append("585,500")
-    kt.append(1)
-    bucket = "".join(
-        f'<rect x="14" y="-12" width="7" height="4" fill="#c9a94f" opacity="0">{_window(a, b, T)}</rect>'
-        for a, b in ore)
-    return f"""
-  <g class="stage" data-stage="stoping">
-    <ellipse cx="614" cy="500" rx="14" ry="6" fill="#b8963d">
-      <animate attributeName="ry" values="6;5;4;3" keyTimes="0;0.25;0.5;0.75" calcMode="discrete"
-               dur="{4 * d:.2f}s" begin="{0.15 * d:.2f}s" repeatCount="indefinite"/>
-    </ellipse>
-    {"".join(parts)}
-    <g>
-      <animateTransform attributeName="transform" type="translate"
-                        values="{";".join(xs)}" keyTimes="{_times(kt)}" dur="{T:.2f}s" repeatCount="indefinite"/>
-      <g>
-        <animateTransform attributeName="transform" type="scale" values="{";".join(flip)}" keyTimes="{_times(flip_t)}"
-                          calcMode="discrete" dur="{T:.2f}s" repeatCount="indefinite"/>
-        {_loader_shape()}
-        {bucket}
-      </g>
-    </g>
-  </g>"""
+    if not idle:
+        return ""
+    shown = min(idle, 5)
+    parts = [f'<g class="truck-parked">{_truck_parked(437 - 33 * i)}</g>' for i in range(shown)]
+    more = f" (+{idle - shown} more)" if idle > shown else ""
+    why = "loaders can't fill them any faster" if loaders_short else "the rest of the mine can't take more ore"
+    # Starts right of the dashed tunnel down to the development heading, haloed so it reads over the stopes.
+    parts.append(f'<text x="352" y="526" class="phase" style="text-anchor:start;paint-order:stroke;'
+                 f'stroke:#eef1f4;stroke-width:4px;stroke-linejoin:round">'
+                 f'{idle} spare trucks parked{more}. Nothing to haul: {why}</text>')
+    return f'<g class="stage" data-stage="hauling">{"".join(parts)}</g>'
 
 
 SVG = Template("""
@@ -1248,27 +1234,38 @@ def scene_html(profile: MineProfile, r: Results) -> str:
 
     haul_s = haul_seconds(s.hauling.cycle_min.value)
     per_min = haul_s / s.hauling.cycle_min.value
-    dwell = 0.0
-    if r.bottleneck == "hauling":
-        # The drawing shows one loading point. Trucks share the loaders working ore, so this one sees
-        # a truck every round trip x points / trucks. With one point the ramp trucks are the ones it loads.
-        points = max(1, min(moving, round(m.on_ore)))
-        period = haul_s * points / max(moving, 1)
-        pass_s = max(LOAD_PASS_MIN * per_min, MIN_PASS_S)
-        if points == 1 and period >= max(1, passes) * pass_s:
-            dwell = max(1, passes) * pass_s / haul_s
-        loading = _loading_truck_limited(period, pass_s, s.loading.cycle_min.value * per_min, passes,
-                                         s.hauling.payload_fill.value)
-    else:
-        loading = _loading(s.loading.cycle_min.value, passes, s.hauling.payload_fill.value, available - moving,
-                           m.limited_by == "loaders" and r.bottleneck == "stoping")
+    n = max(1, passes)
+    pass_s = max(LOAD_PASS_MIN * per_min, MIN_PASS_S)
+    loader_trip = s.loading.cycle_min.value * per_min
+    loaders_short = m.limited_by == "loaders" and r.bottleneck == "stoping"
+    # Trucks take turns between the loading points drawn, and each truck stops at its own one. A point
+    # that gets c trucks a round trip sees one every round trip / c. When loaders are short the loader
+    # trams every bucket from the drawpoint flat out. Otherwise it has time to keep its bay stocked.
+    levels = 1 if moving <= 1 else len(LEVELS)
+    plan, loading = [], []
+    for j in range(levels):
+        ranks = list(range(j, moving, levels))
+        if not ranks:
+            continue
+        period = haul_s / len(ranks)
+        p_s = min(pass_s, 0.45 * period / n)
+        trip = period / n if loaders_short else min(loader_trip, max((period - n * p_s) / n, 0.3))
+        load_s = load_plan(period, p_s, trip, n)[1]
+        first = j * haul_s / moving
+        plan += [(j, first + r * period - haul_s, load_s / haul_s) for r in range(len(ranks))]
+        loading.append(_loading_point(LEVELS[j], period, first - period, p_s, trip, n,
+                                      s.hauling.payload_fill.value, detail=j == 0))
+    if not plan:
+        loading.append(f'<g class="stage" data-stage="stoping" transform="translate({POINT_X},500)">'
+                       f'{_loader_shape()}</g>')
+    loading.append(_spare_trucks(available - moving, loaders_short))
     svg = SVG.substitute(
-        trucks=_trucks(moving, s.hauling.cycle_min.value, s.hauling.payload_fill.value, dwell),
+        trucks=_trucks(plan, haul_s, s.hauling.payload_fill.value),
         stopes=_stoping_area(int(s.stoping.active_stopes.value),
                              s.stoping.active_stopes.value * by_key["stoping"].utilization, r.bottleneck),
         bx=bx, by=by, hoist_dur=speed("hoisting", 6.0), mill_dur=speed("milling", 2.5),
         extras=_bubble(1138, 112, "gold", f"{r.oz_recovered_per_day:,.0f} oz today", 0.15, 0.55, 8.0), 
-        loading=loading,
+        loading="".join(loading),
         workshop=_workshop(down, int(s.hauling.truck_count.value), s.hauling.availability.value),
     )
     stope_html, stope_data = stope_view(profile, r)
