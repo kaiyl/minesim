@@ -131,3 +131,14 @@ def test_stope_view_says_how_many_stopes_the_grid_holds_and_how_many_are_worked(
     html, data = stope_view(profile, run(profile))
     assert f"{data['planned']} in this section of the ore body" in html
     assert data["planned"] > data["active"]
+
+
+def test_one_loader_is_only_ever_at_one_stope(profile):
+    from mine_explainer.stope_view import layout_for, loader_turns, phases, schedule
+    q = apply_overrides(profile, {"stages.loading.loader_count": 1, "stages.stoping.active_stopes": 8})
+    r = run(q)
+    blocks, _ = schedule(q, r, layout_for(q))
+    turns = loader_turns(blocks, phases(q, r.mucking.days), 1)
+    spans = sorted(s for t in turns for s in t)
+    assert spans
+    assert all(a[1] <= b[0] + 1e-9 for a, b in zip(spans, spans[1:]))

@@ -40,3 +40,18 @@ def bubble(x: float, y: float, icon: str, text: str, start: float, end: float, d
       <text x="{-w / 2 + 14:.0f}" y="{-h / 2 - 4:.0f}" style="font-size:10px;font-weight:700;fill:#fff;text-anchor:middle">{glyph}</text>
       <text x="{-w / 2 + 28:.0f}" y="{-h / 2 - 4:.0f}" style="font-size:11px;font-weight:600;fill:#1b2a3a">{text}</text>
     </g></g>"""
+
+
+def windows(spans, dur: float) -> str:
+    # Show an element during several stretches of a looping cycle. spans: sorted (start, end) fractions.
+    if not spans:
+        return f'<set attributeName="opacity" to="0"/>'
+    pts = [(0.0, 0)]
+    for a, z in spans:
+        pts += [(a, 1), (z, 0)]
+    if pts[1][0] <= 0:
+        pts = pts[1:]
+        pts[0] = (0.0, 1)
+    return (f'<animate attributeName="opacity" values="{";".join(str(v) for _, v in pts)}" '
+            f'keyTimes="{times([min(t, 1) for t, _ in pts])}" calcMode="discrete" dur="{dur:.2f}s" '
+            f'repeatCount="indefinite"/>')
