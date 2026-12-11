@@ -5,7 +5,7 @@ import pandas as pd
 import streamlit as st
 
 from mine_explainer.context import load_profile
-from mine_explainer.controls import CONTROLS, HELP, LEVER_PATHS
+from mine_explainer.controls import ACTS_ON, CONTROLS, HELP, LEVER_PATHS
 from mine_explainer.engine import change_cost, rank_levers, run
 from mine_explainer.formulas import Term, fmt, formulas
 from mine_explainer.numbers import explain
@@ -88,6 +88,7 @@ def _reset():
             st.session_state.pop(path, None)
 
 
+STAGE_NAMES = {key: title for title, stages, _ in CONTROLS for key in stages}
 LABELS = {path: label for _, _, controls in CONTROLS for path, label, *_ in controls}
 
 
@@ -141,6 +142,16 @@ def sidebar(profile):
         low, high = p.range
         # The tag goes above its own slider so it can't be read as belonging to the next one.
         note = effect(path, kind, step)
+        # In More levers, say which stage the slider works on. Red when that stage is the bottleneck.
+        if path in ACTS_ON:
+            key = ACTS_ON[path]
+            if key is None:
+                tag = ":gray-badge[Every stage]"
+            elif now is not None and key == now.bottleneck:
+                tag = f":red-badge[{ORDER.index(key) + 1}. {STAGE_NAMES[key]} · bottleneck]"
+            else:
+                tag = f":gray-badge[{ORDER.index(key) + 1}. {STAGE_NAMES[key]}]"
+            note = f"{tag} {note}".strip()
         if note:
             st.markdown(note)
         if kind == "pct":

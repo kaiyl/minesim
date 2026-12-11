@@ -39,6 +39,17 @@ CONTROLS = [
     ]),
 ]
 
+# Which stage each More levers slider works on, so it's clear where it matters. None means it
+# reaches every stage.
+ACTS_ON = {
+    "stages.stoping.active_stopes": "stoping",
+    "stages.stoping.stope_tonnes": "stoping",
+    "stages.stoping.cure_days": "stoping",
+    "stages.stoping.dilution": None,
+    "stages.milling.recovery": "milling",
+    "time.blast_clearance_hours": None,
+}
+
 # Hover text for sliders that need more than their label.
 HELP = {
     "stages.stoping.active_stopes": "How many stopes the mine plan works at once. Planners set it, but "

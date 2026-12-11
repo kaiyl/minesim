@@ -151,3 +151,9 @@ def test_every_lever_the_recommendation_can_name_has_a_slider():
     from mine_explainer.controls import LEVER_PATHS
     from mine_explainer.engine import LEVERS
     assert all(lever.path in LEVER_PATHS for lever in LEVERS)
+
+
+def test_every_more_levers_slider_says_which_stage_it_works_on():
+    from mine_explainer.controls import ACTS_ON, CONTROLS
+    more = {path for title, _, controls in CONTROLS if title == "More levers" for path, *_ in controls}
+    assert more == set(ACTS_ON)
