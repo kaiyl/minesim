@@ -153,7 +153,8 @@ def test_every_lever_the_recommendation_can_name_has_a_slider():
     assert all(lever.path in LEVER_PATHS for lever in LEVERS)
 
 
-def test_every_more_levers_slider_says_which_stage_it_works_on():
-    from mine_explainer.controls import ACTS_ON, CONTROLS
-    more = {path for title, _, controls in CONTROLS if title == "More levers" for path, *_ in controls}
-    assert more == set(ACTS_ON)
+def test_every_secondary_input_sits_in_a_stage_group():
+    from mine_explainer.controls import CONTROLS, SECONDARY
+    in_groups = {path for _, _, controls in CONTROLS for path, *_ in controls}
+    assert SECONDARY <= in_groups
+    assert all(any(p not in SECONDARY for p, *_ in controls) for _, _, controls in CONTROLS)

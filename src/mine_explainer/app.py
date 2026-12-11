@@ -5,7 +5,7 @@ import pandas as pd
 import streamlit as st
 
 from mine_explainer.context import load_profile
-from mine_explainer.controls import ACTS_ON, CONTROLS, HELP, LEVER_PATHS
+from mine_explainer.controls import CONTROLS, HELP, LEVER_PATHS, SECONDARY
 from mine_explainer.engine import change_cost, rank_levers, run
 from mine_explainer.formulas import Term, fmt, formulas
 from mine_explainer.numbers import explain
@@ -88,7 +88,6 @@ def _reset():
             st.session_state.pop(path, None)
 
 
-STAGE_NAMES = {key: title for title, stages, _ in CONTROLS for key in stages}
 LABELS = {path: label for _, _, controls in CONTROLS for path, label, *_ in controls}
 
 
@@ -142,16 +141,6 @@ def sidebar(profile):
         low, high = p.range
         # The tag goes above its own slider so it can't be read as belonging to the next one.
         note = effect(path, kind, step)
-        # In More levers, say which stage the slider works on. Red when that stage is the bottleneck.
-        if path in ACTS_ON:
-            key = ACTS_ON[path]
-            if key is None:
-                tag = ":gray-badge[Every stage]"
-            elif now is not None and key == now.bottleneck:
-                tag = f":red-badge[{ORDER.index(key) + 1}. {STAGE_NAMES[key]} · bottleneck]"
-            else:
-                tag = f":gray-badge[{ORDER.index(key) + 1}. {STAGE_NAMES[key]}]"
-            note = f"{tag} {note}".strip()
         if note:
             st.markdown(note)
         if kind == "pct":
@@ -167,11 +156,6 @@ def sidebar(profile):
     with st.sidebar:
         st.markdown(SIDEBAR_CSS, unsafe_allow_html=True)
         for title, stages, controls in CONTROLS:
-            if title == "More levers":
-                with st.expander(title):
-                    for path, label, kind, step in controls:
-                        slider(path, label, kind, step)
-                continue
             hot = now is not None and now.bottleneck in stages
             with st.container(border=True, key=f"grp_{'hot' if hot else 'cool'}_{title.split()[0].lower()}"):
                 step_no = f"{ORDER.index(stages[0]) + 1}. " if stages else ""
@@ -181,11 +165,17 @@ def sidebar(profile):
                 if hot:
                     head += " &nbsp;:red-badge[BOTTLENECK]"
                 st.markdown(head)
-                for path, label, kind, step in controls:
+                main = [c for c in controls if c[0] not in SECONDARY]
+                more = [c for c in controls if c[0] in SECONDARY]
+                for path, label, kind, step in main:
                     slider(path, label, kind, step)
-                # The stope count is a planning setting, so it lives in More levers. Point to it when it matters.
-                if hot and stages == ["stoping"]:
-                    st.caption("More stopes at once: see **Stopes in the mine plan** under More levers.")
+                if more:
+                    # Folded away, so say on the fold when something inside would add gold today.
+                    helps = sum(bool(effect(path, kind, step)) for path, _, kind, step in more)
+                    fold = "Secondary inputs" + (f" · :red[{helps} help now]" if helps else "")
+                    with st.expander(fold):
+                        for path, label, kind, step in more:
+                            slider(path, label, kind, step)
     return _current_overrides(profile)
 
 

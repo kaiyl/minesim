@@ -6,6 +6,10 @@ CONTROLS = [
     ]),
     ("Stoping and mucking", ["stoping"], [
         ("stages.loading.loader_count", "Loaders (they muck the stopes)", "int", 1),
+        ("stages.stoping.active_stopes", "Stopes in the mine plan", "int", 1),
+        ("stages.stoping.stope_tonnes", "Ore per stope (t)", "int", 1000),
+        ("stages.stoping.cure_days", "Paste cure time (days)", "int", 1),
+        ("stages.stoping.dilution", "Waste rock mixed in", "pct", 1),
     ]),
     ("Hauling", ["hauling"], [
         ("stages.hauling.truck_count", "Trucks", "int", 1),
@@ -20,34 +24,30 @@ CONTROLS = [
     ("Milling", ["milling"], [
         ("stages.milling.rated_tph", "Mill rate (t/h)", "int", 10),
         ("stages.milling.availability", "Mill uptime", "pct", 1),
+        ("stages.milling.recovery", "Gold recovered", "pct", 1),
     ]),
-    # Shift change takes hours from every machine at once, so it gets its own group.
+    # Shift change and blasting take hours from every machine at once, so they get their own group.
     ("Working day", [], [
         ("time.shift_change_hours", "Shift change (h/day)", "float", 0.25),
+        ("time.blast_clearance_hours", "Blasting and re-entry (h/day)", "float", 0.25),
     ]),
     ("Gold price", [], [
         ("market.gold_price_per_oz", "Gold price ($/oz)", "int", 50),
     ]),
-    # Still adjustable, just tucked away so the main story stays simple.
-    ("More levers", [], [
-        ("stages.stoping.active_stopes", "Stopes in the mine plan", "int", 1),
-        ("stages.stoping.stope_tonnes", "Ore per stope (t)", "int", 1000),
-        ("stages.stoping.cure_days", "Paste cure time (days)", "int", 1),
-        ("stages.stoping.dilution", "Waste rock mixed in", "pct", 1),
-        ("stages.milling.recovery", "Gold recovered", "pct", 1),
-        ("time.blast_clearance_hours", "Blasting and re-entry (h/day)", "float", 0.25),
-    ]),
 ]
 
-# Which stage each More levers slider works on, so it's clear where it matters. None means it
-# reaches every stage.
-ACTS_ON = {
-    "stages.stoping.active_stopes": "stoping",
-    "stages.stoping.stope_tonnes": "stoping",
-    "stages.stoping.cure_days": "stoping",
-    "stages.stoping.dilution": None,
-    "stages.milling.recovery": "milling",
-    "time.blast_clearance_hours": None,
+# Sliders that sit in a folded "Secondary inputs" section of their group: usually set by the mine
+# plan or the equipment, rather than the first thing a manager would change.
+SECONDARY = {
+    "stages.stoping.active_stopes",
+    "stages.stoping.stope_tonnes",
+    "stages.stoping.cure_days",
+    "stages.stoping.dilution",
+    "stages.hauling.payload_fill",
+    "stages.hauling.availability",
+    "stages.hoisting.availability",
+    "stages.milling.availability",
+    "stages.milling.recovery",
 }
 
 # Hover text for sliders that need more than their label.
