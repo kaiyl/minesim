@@ -409,7 +409,10 @@ def main():
                    "lever costs in The math › Money. Big changes would also need capital, ventilation, power and "
                    "permits that this model leaves out.")
     with st.container(border=True, key="advisor"):
-        st.markdown(f"👷 **Superintendent:** {ADVICE[r.bottleneck]}")
+        best = next((x for x in rank_levers(profile) if x.net_per_year > 1), None)
+        tip = (f" Best single move: **{best.label.lower()}**, worth about {money(best.net_per_year)} a year "
+               "after its cost." if best else "")
+        st.markdown(f"💡 **Recommendation:** {ADVICE[r.bottleneck]}{tip}")
         st.caption("Ore goes from the stopes, up the ramp by truck, up the shaft and into the mill. The red stage "
                    "limits the whole mine. Change its levers in the sidebar and watch the red move.")
     st.iframe(scene_html(profile, r), height=660)
