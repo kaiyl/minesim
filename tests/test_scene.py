@@ -70,11 +70,21 @@ def test_idle_stopes_say_what_they_wait_on(profile):
     assert "waiting on trucks" in html
 
 
+def test_part_full_trucks_are_flagged_only_when_trucks_are_the_limit(profile):
+    hint = "loaders have time to fill them"
+    assert hint in scene_html(profile, run(profile))
+    full = apply_overrides(profile, {"stages.hauling.payload_fill": 1.0})
+    assert hint not in scene_html(full, run(full))
+    more = apply_overrides(profile, {"stages.hauling.truck_count": 16})
+    assert hint not in scene_html(more, run(more))
+
+
 def test_whole_mine_leaves_the_stope_cycle_to_the_stope_tab():
     profile = load_profile(PROFILE)
     html = scene_html(profile, run(profile))
     mine = html[html.index('id="mineView"'):html.index('id="stopeView"')]
-    assert "Look inside the stopes" in mine
+    assert "Look inside the stopes" not in mine
+    assert 'data-goto="stopeView">Look inside the stopes' in html
     for step in ("Laser scan", "Pumping paste", "Overbreak"):
         assert step not in mine
 

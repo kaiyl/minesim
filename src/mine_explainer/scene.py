@@ -59,10 +59,9 @@ def _stoping_area(active: int, busy: float, bottleneck: str = "") -> str:
     if bottleneck in WAITING_ON and active - round(busy) > 0:
         label, w = f"{busy:.0f} working, {active - round(busy)} waiting on {WAITING_ON[bottleneck]}", 230
     out.append(f"""
-    <g data-goto="stopeView" style="cursor:pointer">
-      <rect x="{695 - w / 2:.0f}" y="380" width="{w}" height="44" rx="8" fill="#fff" stroke="#c9b98a" filter="url(#shadow)"/>
-      <text x="695" y="398" class="lbl" style="font-size:12px;font-weight:700;fill:#1b2a3a">{label}</text>
-      <text x="695" y="415" class="lbl" style="font-size:11px;font-weight:600;fill:#2f80ed">Look inside the stopes &#8250;</text>
+    <g>
+      <rect x="{695 - w / 2:.0f}" y="384" width="{w}" height="28" rx="8" fill="#fff" stroke="#c9b98a" filter="url(#shadow)"/>
+      <text x="695" y="402" class="lbl" style="font-size:12px;font-weight:700;fill:#1b2a3a">{label}</text>
     </g>""")
     return "\n".join(out)
 
@@ -361,7 +360,9 @@ def _loading(cycle_min: float, passes: int, payload_fill: float, idle_trucks: in
         more = f" (+{idle_trucks - shown} more)" if idle_trucks > shown else ""
         why = ("loaders can't fill them any faster" if loaders_short
                else "the rest of the mine can't take more ore")
-        parts.append(f'<text x="{437 - 16.5 * (shown - 1):.0f}" y="524" class="phase">'
+        # Starts right of the dashed tunnel down to the development heading, haloed so it reads over the stopes.
+        parts.append(f'<text x="352" y="526" class="phase" style="text-anchor:start;paint-order:stroke;'
+                     f'stroke:#eef1f4;stroke-width:4px;stroke-linejoin:round">'
                      f'{idle_trucks} spare trucks parked{more}. Nothing to haul: {why}</text>')
 
     # The loader's trips: out to the truck and back for each bucket.
@@ -1109,7 +1110,8 @@ def _tips(profile: MineProfile, r: Results, down: int) -> list[list[str]]:
     trucks = int(s.hauling.truck_count.value)
     return [
         [".truck", f"Haul truck: {s.hauling.payload_rated_t.value:.0f} t rated, loaded to "
-                   f"{s.hauling.payload_fill.value:.0%}. A round trip takes about {s.hauling.cycle_min.value:.0f} min."],
+                   f"{s.hauling.payload_fill.value:.0%}. A round trip takes about {s.hauling.cycle_min.value:.0f} min, "
+                   f"and it gets longer every year as the mine goes deeper."],
         [".truck-parked", "Truck waiting its turn at the loader."],
         ["[data-show=hauling]", f"Workshop: {down} of {trucks} trucks are out for repairs or service at any "
                                 f"moment ({s.hauling.availability.value:.0%} uptime)."],
@@ -1194,6 +1196,11 @@ def scene_html(profile: MineProfile, r: Results) -> str:
     moving = min(available, math.ceil(available * by_key["hauling"].utilization - 1e-9))
     stages = {}
     card_fx = _card_formulas(profile, r)
+    explain = {"hauling": EXPLAIN["hauling"] + " Round trips get longer every year as the mine goes deeper."}
+    if r.bottleneck == "hauling" and s.hauling.payload_fill.value < 0.95:
+        # Short trucks leave the loaders time to spare, so a part-full truck is a choice, not a squeeze.
+        explain["hauling"] += (f" Trucks are the limit, so loaders have time to fill them. Loading past "
+                               f"{s.hauling.payload_fill.value:.0%} is more ore on the same fleet.")
     for key in ORDER:
         stage = getattr(s, key)
         res = by_key[key]
@@ -1216,7 +1223,7 @@ def scene_html(profile: MineProfile, r: Results) -> str:
         util, tag = round(res.utilization * 100), stage_status(key, res, profile).upper()
         fx = "".join(_fx(f) for f in card_fx[key])
         stages[key] = {
-            "label": stage.label, "explain": EXPLAIN[key], "rows": rows, "util": util, "tag": tag,
+            "label": stage.label, "explain": explain.get(key, EXPLAIN[key]), "rows": rows, "util": util, "tag": tag,
             "owner": f"Owner: {stage.owner}", "systems": ", ".join(stage.data_systems), "fx": fx,
         }
 
