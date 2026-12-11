@@ -72,7 +72,9 @@ h2, h3 { font-weight: 700 !important; letter-spacing: -0.01em; }
 [data-testid="stMetricValue"] { font-weight: 700; color: #f5c542; font-variant-numeric: tabular-nums; }
 [data-testid="stMetricLabel"] p { color: #b8c4d0; font-size: 0.8rem; text-transform: uppercase;
                                   letter-spacing: 0.05em; }
-[data-testid="stMetricLabel"] svg { color: #b8c4d0; }
+[data-testid="stMetric"] [data-testid="stTooltipIcon"] svg,
+[data-testid="stMetric"] [data-testid="stTooltipHoverTarget"] svg { color: #f5c542 !important;
+                                                                      stroke: #f5c542 !important; opacity: 1; }
 [class*="st-key-advisor"] { background: #fff8e1; border-color: #f5c542 !important; }
 </style>"""
 
@@ -374,7 +376,7 @@ def main():
     margin = r.margin_per_year - extra
     cost_oz = r.cost_per_oz + extra / r.oz_per_year if r.oz_per_year else 0
     why = explain(profile, r, extra)
-    tip = {key: "\n\n".join(steps) for key, steps in why.items()}
+    tip = {key: steps[0] for key, steps in why.items()}
     k[0].metric("Gold per year", ounces(r.oz_per_year), border=True, help=tip["gold"],
                 delta=delta(r.oz_per_year, b.oz_per_year, ounces))
     cost_ok = r.oz_recovered_per_day and b.oz_recovered_per_day
