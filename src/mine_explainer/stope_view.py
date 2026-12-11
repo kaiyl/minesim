@@ -90,9 +90,10 @@ def pace(profile: MineProfile, results: Results) -> Pace:
 
 
 def layout_for(profile: MineProfile) -> Layout:
-    # Show enough of the mine that the window never runs out of blocks before the sequence settles.
+    # Show enough of the mine that the window never runs out of blocks before the sequence settles,
+    # and no more, so a small mine reads as a small grid.
     active = profile.stages.stoping.active_stopes.value
-    cols = min(16, max(10, math.ceil(2 * active / ROWS)))
+    cols = min(16, max(4, math.ceil(2 * active / ROWS)))
     return Layout(cols + cols % 2)
 
 
@@ -325,7 +326,7 @@ def _svg(profile: MineProfile, ph, lay: Layout, blocks, waits, total: float, loo
   </defs>
   <rect width="1200" height="640" fill="#eef1f4"/>
   <text x="40" y="66" style="font-size:15px;font-weight:700;fill:#1b2a3a">Long section: looking at the ore body face-on</text>
-  <text x="40" y="85" style="font-size:11.5px;fill:#6b7785">Each block is one stope: <tspan style="font-weight:700;fill:#1b2a3a">{planned} in this section of the ore body</tspan>. Your slider sets how many are worked at once (<tspan style="font-weight:700;fill:#1b2a3a">{active:.0f}</tspan>).</text>
+  <text x="40" y="85" style="font-size:11.5px;fill:#6b7785">Each block is one stope: <tspan style="font-weight:700;fill:#1b2a3a">{planned} in this section of the ore body</tspan>. The mine plan sets how many are worked at once (<tspan style="font-weight:700;fill:#1b2a3a">{active:.0f}</tspan>).</text>
   <text x="40" y="102" style="font-size:11.5px;fill:#6b7785">P is mined first, S waits for both neighbours. &#128165; Stopes fire in rounds at the central blast. <tspan style="font-weight:700;fill:#2f80ed">Click any block to look inside it.</tspan></text>
   {drives}
   {cells}
@@ -436,9 +437,9 @@ def _sliders(profile: MineProfile, base: Results, cycle: float) -> str:
                if m.days > m.min_days + 0.5 else f"enough for the fastest {m.min_days:.0f}-day muck.")
     return f"""
   <div class="sv-sub">Your sliders here</div>
-  <div class="sv-note"><b>Stopes in progress ({n:.0f}):</b> busy blocks at once. Each lives {cycle:.0f} days, so one can start every {cycle / n:.1f} days.</div>
+  <div class="sv-note"><b>Stopes in the mine plan ({n:.0f}):</b> busy blocks at once. Each lives {cycle:.0f} days, so one can start every {cycle / n:.1f} days.</div>
   <div class="sv-note"><b>Loaders ({m.loaders:.0f}):</b> {loaders}</div>
-  <div class="sv-note"><b>More levers:</b> ore per stope, paste cure time, waste rock mixed in.</div>"""
+  <div class="sv-note"><b>More inputs:</b> stopes in the mine plan, ore per stope, paste cure time, waste rock mixed in.</div>"""
 
 
 def _status(base: Results) -> str:

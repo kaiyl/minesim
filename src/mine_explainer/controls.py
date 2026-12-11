@@ -5,8 +5,11 @@ CONTROLS = [
         ("stages.development.rate_m_per_day", "Tunnel advance (m/day)", "int", 1),
     ]),
     ("Stoping and mucking", ["stoping"], [
-        ("stages.stoping.active_stopes", "Stopes in progress at once", "int", 1),
         ("stages.loading.loader_count", "Loaders (they muck the stopes)", "int", 1),
+        ("stages.stoping.active_stopes", "Stopes in the mine plan", "int", 1),
+        ("stages.stoping.stope_tonnes", "Ore per stope (t)", "int", 1000),
+        ("stages.stoping.cure_days", "Paste cure time (days)", "int", 1),
+        ("stages.stoping.dilution", "Waste rock mixed in", "pct", 1),
     ]),
     ("Hauling", ["hauling"], [
         ("stages.hauling.truck_count", "Trucks", "int", 1),
@@ -20,22 +23,37 @@ CONTROLS = [
     ]),
     ("Milling", ["milling"], [
         ("stages.milling.rated_tph", "Mill rate (t/h)", "int", 10),
+        ("stages.milling.availability", "Mill uptime", "pct", 1),
+        ("stages.milling.recovery", "Gold recovered", "pct", 1),
     ]),
-    # Shift change takes hours from every machine at once, so it gets its own group.
+    # Shift change and blasting take hours from every machine at once, so they get their own group.
     ("Working day", [], [
         ("time.shift_change_hours", "Shift change (h/day)", "float", 0.25),
+        ("time.blast_clearance_hours", "Blasting and re-entry (h/day)", "float", 0.25),
     ]),
     ("Gold price", [], [
         ("market.gold_price_per_oz", "Gold price ($/oz)", "int", 50),
     ]),
-    # Still adjustable, just tucked away so the main story stays simple.
-    ("More levers", [], [
-        ("stages.stoping.stope_tonnes", "Ore per stope (t)", "int", 1000),
-        ("stages.stoping.cure_days", "Paste cure time (days)", "int", 1),
-        ("stages.stoping.dilution", "Waste rock mixed in", "pct", 1),
-        ("stages.milling.recovery", "Gold recovered", "pct", 1),
-        ("time.blast_clearance_hours", "Blasting and re-entry (h/day)", "float", 0.25),
-    ]),
 ]
+
+# Sliders that sit in a folded "More inputs" section of their group: usually set by the mine
+# plan or the equipment, rather than the first thing a manager would change.
+SECONDARY = {
+    "stages.stoping.active_stopes",
+    "stages.stoping.stope_tonnes",
+    "stages.stoping.cure_days",
+    "stages.stoping.dilution",
+    "stages.hauling.payload_fill",
+    "stages.hauling.availability",
+    "stages.hoisting.availability",
+    "stages.milling.availability",
+    "stages.milling.recovery",
+}
+
+# Hover text for sliders that need more than their label.
+HELP = {
+    "stages.stoping.active_stopes": "How many stopes the mine plan works at once. Planners set it, but "
+                                    "more needs tunnels driven ahead, fresh air and crews to work them.",
+}
 
 LEVER_PATHS = {path for _, _, controls in CONTROLS for path, *_ in controls}

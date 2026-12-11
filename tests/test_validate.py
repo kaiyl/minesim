@@ -46,7 +46,7 @@ def test_overrides_are_tagged_and_do_not_touch_the_original(profile):
     p = apply_overrides(profile, {"stages.hauling.truck_count": 12})
     changed = get_param(p, "stages.hauling.truck_count")
     assert (changed.value, changed.source) == (12, "user input")
-    assert get_param(profile, "stages.hauling.truck_count").value == 10
+    assert get_param(profile, "stages.hauling.truck_count").value == 1
 
 
 def test_low_confidence_list_includes_draft_guesses(profile):

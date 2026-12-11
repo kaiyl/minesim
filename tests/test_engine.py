@@ -9,9 +9,18 @@ from mine_explainer.validate import apply_overrides
 PROFILE = Path(__file__).parent.parent / "profiles" / "underground_gold.yaml"
 
 
+# The demo baseline starts at one truck. These tests check how a fully equipped mine behaves.
+FULL_MINE = {"stages.hauling.truck_count": 10, "stages.hauling.cycle_min": 60,
+             "stages.stoping.active_stopes": 24, "stages.loading.loader_count": 10}
+
+
+def full_mine():
+    return apply_overrides(load_profile(PROFILE), FULL_MINE)
+
+
 @pytest.fixture
 def profile():
-    return load_profile(PROFILE)
+    return full_mine()
 
 
 def test_same_inputs_give_same_answer(profile):
@@ -128,3 +137,39 @@ def test_front_page_explanations_match_the_engine(profile):
     assert f"{r.oz_recovered_per_day:,.0f} oz a day" in why["gold"][0]
     assert f"${round(r.cost_per_oz, -1):,.0f} an ounce" in why["cost"][0]
     assert "**Hauling**" in why["bottleneck"][0]
+
+
+def test_demo_baseline_starts_with_one_truck_and_hauling_as_the_limit():
+    base = load_profile(PROFILE)
+    r = run(base)
+    assert base.stages.hauling.truck_count.value == 1 and base.stages.hauling.cycle_min.value == 20
+    assert r.bottleneck == "hauling"
+    assert rank_levers(base)[0].path.startswith("stages.hauling")
+
+
+def test_every_lever_the_recommendation_can_name_has_a_slider():
+    from mine_explainer.controls import LEVER_PATHS
+    from mine_explainer.engine import LEVERS
+    assert all(lever.path in LEVER_PATHS for lever in LEVERS)
+
+
+def test_every_secondary_input_sits_in_a_stage_group():
+    from mine_explainer.controls import CONTROLS, SECONDARY
+    in_groups = {path for _, _, controls in CONTROLS for path, *_ in controls}
+    assert SECONDARY <= in_groups
+    assert all(any(p not in SECONDARY for p, *_ in controls) for _, _, controls in CONTROLS)
+
+
+def test_demo_adding_trucks_and_loaders_in_turn_reaches_the_mill():
+    base = load_profile(PROFILE)
+    trucks, loaders = 1, 3
+    for _ in range(20):
+        r = run(apply_overrides(base, {"stages.hauling.truck_count": trucks, "stages.loading.loader_count": loaders}))
+        if r.bottleneck == "hauling":
+            trucks += 1
+        elif r.bottleneck == "stoping" and r.mucking.limited_by == "loaders":
+            loaders += 1
+        else:
+            break
+    assert (trucks, loaders) == (4, 9)
+    assert r.bottleneck == "milling"

@@ -5,7 +5,7 @@ import pandas as pd
 import streamlit as st
 
 from mine_explainer.context import load_profile
-from mine_explainer.controls import CONTROLS, LEVER_PATHS
+from mine_explainer.controls import CONTROLS, HELP, LEVER_PATHS, SECONDARY
 from mine_explainer.engine import change_cost, rank_levers, run
 from mine_explainer.formulas import Term, fmt, formulas
 from mine_explainer.numbers import explain
@@ -39,7 +39,6 @@ h2, h3 { font-weight: 700 !important; letter-spacing: -0.01em; }
 [data-testid="stMetric"] [data-testid="stTooltipHoverTarget"] svg { color: #f5c542 !important;
                                                                       stroke: #f5c542 !important; opacity: 1; }
 [class*="st-key-advisor"] { background: #fff8e1; border-color: #f5c542 !important; }
-[class*="st-key-takeaways"] ul { margin-bottom: 0; }
 </style>"""
 
 LOWER_IS_BETTER = {"stages.stoping.dilution", "stages.stoping.cure_days", "stages.hauling.cycle_min",
@@ -107,8 +106,6 @@ def baseline_bar(base, overrides: dict[str, float]):
 
 def sidebar(profile):
     st.sidebar.button("↺ Reset to baseline", on_click=_reset, key="reset_side")
-    st.sidebar.caption(":red-badge[more gold now] means moving that lever helps today. "
-                       "No tag means it has no effect until the bottleneck moves.")
 
     try:
         current = apply_overrides(profile, _current_overrides(profile))
@@ -124,7 +121,7 @@ def sidebar(profile):
         if now is None:
             return ""
         if path == "market.gold_price_per_oz":
-            return ":blue-badge[Money only]"
+            return "Changes money only, not how much gold comes out."
         p = get_param(current, path)
         direction = -1 if path in LOWER_IS_BETTER else 1
         nudge = step / 100 if kind == "pct" else step
@@ -134,33 +131,27 @@ def sidebar(profile):
         except (ValueError, ZeroDivisionError):
             return ""
         if gain > now.oz_per_year * 0.001:
-            return f":red-badge[{'Lower' if direction < 0 else 'Raise'} it: more gold now]"
+            return f"{'Lower' if direction < 0 else 'Raise'} it for more gold right now."
         return ""
 
     def slider(path, label, kind, step):
         p = get_param(profile, path)
         low, high = p.range
-        # The tag goes above its own slider so it can't be read as belonging to the next one.
-        note = effect(path, kind, step)
-        if note:
-            st.markdown(note)
+        # Hints live in the slider's hover help, so the sidebar stays clean. Only sliders with
+        # something to say get the ? icon.
+        tip = " ".join(x for x in (effect(path, kind, step), HELP.get(path)) if x) or None
         if kind == "pct":
             st.slider(f"{label} (%)", round(low * 100), round(high * 100),
-                      round(p.value * 100), step, key=path)
+                      round(p.value * 100), step, key=path, help=tip)
         elif kind == "int":
-            st.slider(label, int(low), int(high), int(p.value), step, key=path)
+            st.slider(label, int(low), int(high), int(p.value), step, key=path, help=tip)
         else:
-            st.slider(label, float(low), float(high), float(p.value), float(step), key=path)
+            st.slider(label, float(low), float(high), float(p.value), float(step), key=path, help=tip)
 
     by_key = {x.key: x for x in now.stages} if now else {}
     with st.sidebar:
         st.markdown(SIDEBAR_CSS, unsafe_allow_html=True)
         for title, stages, controls in CONTROLS:
-            if title == "More levers":
-                with st.expander(title):
-                    for path, label, kind, step in controls:
-                        slider(path, label, kind, step)
-                continue
             hot = now is not None and now.bottleneck in stages
             with st.container(border=True, key=f"grp_{'hot' if hot else 'cool'}_{title.split()[0].lower()}"):
                 step_no = f"{ORDER.index(stages[0]) + 1}. " if stages else ""
@@ -170,8 +161,14 @@ def sidebar(profile):
                 if hot:
                     head += " &nbsp;:red-badge[BOTTLENECK]"
                 st.markdown(head)
-                for path, label, kind, step in controls:
+                main = [c for c in controls if c[0] not in SECONDARY]
+                more = [c for c in controls if c[0] in SECONDARY]
+                for path, label, kind, step in main:
                     slider(path, label, kind, step)
+                if more:
+                    with st.expander("More inputs"):
+                        for path, label, kind, step in more:
+                            slider(path, label, kind, step)
     return _current_overrides(profile)
 
 
@@ -300,8 +297,10 @@ def math_section(profile, r):
                 if r.development_coverage <= 1.001:
                     st.caption(f"Crews are driving flat out at {rate:.0f} m/day. Development sets the pace.")
                 else:
+                    left = (f"{r.development_coverage - 1:.0%} to spare" if r.development_coverage <= 3
+                            else "lots to spare")
                     st.caption(f"Today's production needs {r.development_required_m:.0f} m of tunnel a day. Crews "
-                               f"can drive {rate:.0f}, so they have {r.development_coverage - 1:.0%} to spare.")
+                               f"can drive {rate:.0f}, so they have {left}.")
             if key == "hauling" and st.toggle("Where a truck's day goes", key="hours_hauling"):
                 hours_chart(r)
             if key == "milling":
@@ -312,25 +311,6 @@ def math_section(profile, r):
             df = _assumptions(profile, sections)
             if len(df) and st.toggle("See all assumptions", key=f"assume_{key}"):
                 st.dataframe(df, hide_index=True, width="stretch")
-
-
-def takeaways(profile, r):
-    stages = {x.key: x for x in r.stages}
-    neck = stages[r.bottleneck]
-    others = sorted((x for x in r.stages if x.key != r.bottleneck), key=lambda x: x.ore_limit_t)
-    nxt = others[0]
-    stops = -sum(h.hours for h in r.hours if h.label in ("Shift change", "Blasting and re-entry", "Meal breaks"))
-    working = profile.time.scheduled_hours.value - stops
-    with st.container(border=True, key="takeaways"):
-        st.markdown("**📌 Takeaways**")
-        st.markdown(
-            f"- **{neck.label} sets the pace** at {round(neck.ore_limit_t, -2):,.0f} t of ore a day, plus the waste rock "
-            f"riding along. Next tightest is "
-            f"{nxt.label.lower()} ({spare(nxt, r.ore_milled_t)}), so that's where the limit moves if you fix this one.\n"
-            f"- **Machines work {working:.1f} of 24 hours.** Shift change, meals and the central blast take "
-            f"{stops:.1f} h before anything breaks. Trucks end up with {r.hours[-1].hours:.1f} productive hours.\n"
-            f"- **One more tonne through the bottleneck is worth about {money(r.margin_per_extra_t)}**, because most "
-            "of the mine's costs are fixed. Fixing the bottleneck pays, fixing anything else doesn't.")
 
 
 def main():
@@ -391,7 +371,6 @@ def main():
         best = next((x for x in rank_levers(profile) if x.net_per_year > 1), None)
         st.markdown(f"💡 **Recommendation:** {best.label} (+{money(best.net_per_year)}/yr)" if best
                     else "💡 **Recommendation:** Nothing on the list pays for itself right now.")
-    takeaways(profile, r)
     st.caption("Ore goes from the stopes, up the ramp by truck, up the shaft and into the mill. The red stage "
                "limits the whole mine. Change its levers in the sidebar and watch the red move.")
     st.iframe(scene_html(profile, r), height=660)

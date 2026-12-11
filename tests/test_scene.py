@@ -5,15 +5,24 @@ import pytest
 
 from mine_explainer.context import load_profile
 from mine_explainer.engine import run
-from mine_explainer.scene import scene_html
+from mine_explainer.scene import scene_html, spare
 from mine_explainer.validate import apply_overrides
 
 PROFILE = Path(__file__).parent.parent / "profiles" / "underground_gold.yaml"
 
 
+# The demo baseline starts at one truck. These tests check how a fully equipped mine behaves.
+FULL_MINE = {"stages.hauling.truck_count": 10, "stages.hauling.cycle_min": 60,
+             "stages.stoping.active_stopes": 24, "stages.loading.loader_count": 10}
+
+
+def full_mine():
+    return apply_overrides(load_profile(PROFILE), FULL_MINE)
+
+
 @pytest.fixture
 def profile():
-    return load_profile(PROFILE)
+    return full_mine()
 
 
 def _fleet(html):
@@ -42,12 +51,12 @@ def test_every_truck_is_hauling_queueing_or_in_the_workshop(profile):
 
 
 def test_loader_waits_when_trucks_are_the_limit_and_trucks_queue_when_loaders_are():
-    profile = load_profile(PROFILE)
+    profile = full_mine()
     assert "Loader fills the remuck bay" in scene_html(profile, run(profile))
     short = apply_overrides(profile, {"stages.loading.loader_count": 3})
     html = scene_html(short, run(short))
     assert "loaders can't fill them any faster" in html
-    assert "remuck bay" not in html
+    assert "Loader fills the remuck bay" not in html
 
 
 def test_one_truck_is_drawn_once_and_parks_at_the_loader(profile):
@@ -80,7 +89,7 @@ def test_part_full_trucks_are_flagged_only_when_trucks_are_the_limit(profile):
 
 
 def test_whole_mine_leaves_the_stope_cycle_to_the_stope_tab():
-    profile = load_profile(PROFILE)
+    profile = full_mine()
     html = scene_html(profile, run(profile))
     mine = html[html.index('id="mineView"'):html.index('id="stopeView"')]
     assert "Look inside the stopes" not in mine
@@ -118,3 +127,28 @@ def test_stopes_waiting_on_development_say_so(profile):
 def test_loader_stocks_the_bay_when_a_trip_just_fits(profile):
     q = apply_overrides(profile, {"stages.hauling.truck_count": 1, "stages.hauling.cycle_min": 20})
     assert "Loader fills the remuck bay" in scene_html(q, run(q))
+
+
+def test_every_moving_truck_stops_at_a_loader_and_two_trucks_use_two_levels(profile):
+    for n in (1, 2, 10):
+        q = apply_overrides(profile, {"stages.hauling.truck_count": n})
+        html = scene_html(q, run(q))
+        dwells = [float(x) for x in re.findall(r'keyPoints="0;0;0.5;1" keyTimes="0;([\d.]+);', html)]
+        assert len(dwells) == html.count('class="truck"') and all(d > 0 for d in dwells)
+    two = apply_overrides(profile, {"stages.hauling.truck_count": 2, "stages.hauling.cycle_min": 20})
+    html = scene_html(two, run(two))
+    assert 'href="#haulpath0"' in html and 'href="#haulpath1"' in html
+
+
+def test_the_bay_never_gives_more_buckets_than_the_gap_lets_the_loader_stock():
+    from mine_explainer.scene import load_plan
+    assert load_plan(21, 0.8, 4.2, 4) == (4, pytest.approx(3.2))
+    k, load = load_plan(10, 0.8, 2.0, 4)
+    assert k == 2 and load == pytest.approx(2 * 0.8 + 2 * 2.0)
+    assert load_plan(6, 0.8, 2.0, 4) == (0, 8.0)
+
+
+def test_huge_spare_room_reads_as_words_not_a_silly_percent():
+    r = run(load_profile(PROFILE))
+    by = {x.key: x for x in r.stages}
+    assert spare(by["hoisting"], r.ore_milled_t) == "lots of spare room"
