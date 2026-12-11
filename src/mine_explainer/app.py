@@ -106,8 +106,6 @@ def baseline_bar(base, overrides: dict[str, float]):
 
 def sidebar(profile):
     st.sidebar.button("↺ Reset to baseline", on_click=_reset, key="reset_side")
-    st.sidebar.caption(":red-badge[more gold now] means moving that lever helps today. "
-                       "No tag means it has no effect until the bottleneck moves.")
 
     try:
         current = apply_overrides(profile, _current_overrides(profile))
