@@ -1,0 +1,431 @@
+import math
+from dataclasses import dataclass
+
+from mine_explainer.context import MineProfile
+from mine_explainer.engine import Results
+from mine_explainer.svgkit import bubble, times, window
+
+ROWS = 3
+ROW_Y = [118, 262, 406]
+CELL_H, X0, GRID_W = 112, 40, 760
+DAYS_PER_SECOND = 5
+SHADOW = "sv-shadow"
+DEVELOPED_SHARE_AT_START = 0.5  # real mines keep tunnels well ahead of stoping
+
+PHASE_STYLE = {
+    "Drill": ("#e9d9a6", "Drill rigs"),
+    "Blast": ("#ffd166", "Explosives crew"),
+    "Muck": ("#c9a94f", "Loaders (shared)"),
+    "Scan": ("#2f80ed", "Survey scanner"),
+    "Fill": ("#b8c5d2", "Paste plant"),
+    "Cure": ("#8fa3b8", "Nothing but time"),
+}
+
+
+@dataclass
+class Block:
+    row: int
+    col: int
+    developed_at: float
+    start: float = 0.0
+
+    @property
+    def primary(self) -> bool:
+        return self.col % 2 == 0
+
+
+@dataclass
+class Layout:
+    cols: int
+
+    @property
+    def pitch(self) -> float:
+        return GRID_W / self.cols
+
+    @property
+    def cell_w(self) -> float:
+        return self.pitch - 6
+
+    def x(self, col: int) -> float:
+        return X0 + col * self.pitch
+
+
+@dataclass
+class Pace:
+    stoping_days: float
+    development_days: float
+    needed_days: float
+
+
+def phases(profile: MineProfile, muck_days: float | None = None) -> list[tuple[str, float]]:
+    # Same total as the engine's stope cycle: the scan day comes out of mucking, the blast out of drilling.
+    # Pass the engine's mucking time when too few loaders stretch it past the profile's minimum.
+    st = profile.stages.stoping
+    muck = muck_days if muck_days is not None else st.muck_days.value
+    return [
+        ("Drill", max(st.drill_blast_days.value - 1, 1)),
+        ("Blast", 1),
+        ("Muck", max(round(muck) - 1, 1)),
+        ("Scan", 1),
+        ("Fill", st.backfill_days.value),
+        ("Cure", st.cure_days.value),
+    ]
+
+
+def pace(profile: MineProfile, results: Results) -> Pace:
+    st, dev = profile.stages.stoping, profile.stages.development
+    cycle = sum(d for _, d in phases(profile, results.mucking.days))
+    m_per_stope = dev.required_m_per_kt_ore.value * st.stope_tonnes.value / 1000
+    return Pace(
+        stoping_days=cycle / st.active_stopes.value,
+        development_days=m_per_stope / dev.rate_m_per_day.value,
+        needed_days=st.stope_tonnes.value / results.ore_mined_t,
+    )
+
+
+def layout_for(profile: MineProfile) -> Layout:
+    # Show enough of the mine that the window never runs out of blocks before the sequence settles.
+    active = profile.stages.stoping.active_stopes.value
+    cols = min(16, max(10, math.ceil(2 * active / ROWS)))
+    return Layout(cols + cols % 2)
+
+
+def schedule(profile: MineProfile, results: Results,
+             layout: Layout | None = None) -> tuple[list[Block], list[tuple[float, float, str]]]:
+    """Start a stope each time the mine needs more ore. A block must be developed first, and a
+    secondary must wait until both neighbors are mined and their paste has cured.
+    Returns the blocks and any gaps where the next stope had to wait, with the reason."""
+    layout = layout or layout_for(profile)
+    p = pace(profile, results)
+    cycle = sum(d for _, d in phases(profile, results.mucking.days))
+    cap = int(profile.stages.stoping.active_stopes.value)
+    head_start = max(3, round(layout.cols * DEVELOPED_SHARE_AT_START)) * ROWS
+
+    # Development advances along the level, so blocks open column by column.
+    order = [(r, c) for c in range(layout.cols) for r in range(ROWS)]
+    blocks = {rc: Block(*rc, developed_at=max(0, k - head_start + 1) * p.development_days)
+              for k, rc in enumerate(order)}
+    pending = list(order)
+    started: dict[tuple[int, int], float] = {}
+    waits = []
+    t = 0.0
+
+    def cured_at(rc):
+        r, c = rc
+        if c % 2 == 0:
+            return 0.0
+        neighbors = [(r, n) for n in (c - 1, c + 1) if 0 <= n < layout.cols]
+        if any(nb not in started for nb in neighbors):
+            return math.inf
+        return max(started[nb] + cycle for nb in neighbors)
+
+    while pending:
+        running = [s for s in started.values() if s <= t < s + cycle]
+        if len(running) >= cap:
+            t = min(s + cycle for s in running)
+            continue
+        ready = [rc for rc in pending if blocks[rc].developed_at <= t and cured_at(rc) <= t]
+        if not ready:
+            options = [(max(blocks[rc].developed_at, cured_at(rc)), rc) for rc in pending]
+            next_t, rc = min(options)
+            if math.isinf(next_t):
+                t += p.needed_days
+                continue
+            reason = "development" if blocks[rc].developed_at >= cured_at(rc) else "paste"
+            # Waits after the last primary starts are just the edge of the drawing, not the mine.
+            if any(c % 2 == 0 for _, c in pending):
+                waits.append((t, next_t, reason))
+            t = next_t
+            continue
+        # Mine secondaries as soon as they're free so the sequence stays compact.
+        rc = min(ready, key=lambda x: (x[1] % 2 == 0, order.index(x)))
+        started[rc] = t
+        blocks[rc].start = t
+        pending.remove(rc)
+        t += p.needed_days
+
+    return list(blocks.values()), waits
+
+
+def _cell(i: int, b: Block, lay: Layout, ph: list[tuple[str, float]], total: float, loop: float) -> str:
+    x, y, w = lay.x(b.col), ROW_Y[b.row], lay.cell_w
+    edges = [b.start]
+    for _, d in ph:
+        edges.append(edges[-1] + d)
+    f = [e / total for e in edges]
+    drill_end, blast_end, muck_end, scan_end, fill_end, cure_end = f[1:]
+    cid = f"{b.row}_{b.col}"
+    flash_peak = drill_end + (blast_end - drill_end) / 3
+    dev_end = b.developed_at / total
+
+    labels = "".join(
+        f'<text x="{x + w / 2:.1f}" y="{y + CELL_H / 2 + 4}" class="lbl" style="font-weight:600" opacity="0">'
+        f'{name}{window(f[i], f[i + 1], loop)}</text>'
+        for i, (name, _) in enumerate(ph))
+
+    def clip(cid_, values, kt):
+        return (f'<clipPath id="{cid_}"><rect x="{x:.1f}" y="{y}" width="{w:.1f}" height="{CELL_H}">'
+                f'<animate attributeName="y" values="{values}" keyTimes="{times(kt)}" dur="{loop:.2f}s" '
+                f'repeatCount="indefinite"/></rect></clipPath>')
+
+    rect = f'x="{x:.1f}" y="{y}" width="{w:.1f}" height="{CELL_H}"'
+    undeveloped = ""
+    if dev_end > 0:
+        undeveloped = f"""
+    <rect {rect} fill="#d3d9e0" stroke="#aab4bf" stroke-dasharray="4 3">{window(0, dev_end, loop)}</rect>"""
+    return f"""
+  <g data-b="{i}" style="cursor:pointer">
+    {clip("svd" + cid, f"{y};{y};{y + CELL_H};{y + CELL_H}", [0, blast_end, muck_end, 1])}
+    {clip("svr" + cid, f"{y + CELL_H};{y + CELL_H};{y};{y}", [0, scan_end, fill_end, 1])}
+    <rect {rect} fill="#f1e3b8" stroke="#c9b98a">{window(0, blast_end, loop)}</rect>
+    <rect {rect} fill="url(#sv-drill)" opacity="0">{window(f[0], blast_end, loop)}</rect>
+    <rect {rect} fill="#dde3e9" stroke="#9aa7b4" opacity="0">{window(blast_end, 1, loop)}</rect>
+    <rect {rect} fill="url(#sv-rubble)" clip-path="url(#svd{cid})" opacity="0">{window(drill_end, muck_end, loop)}</rect>
+    <rect {rect} fill="#cfe0f8" stroke="#2f80ed" stroke-width="1.5" stroke-dasharray="4 3" opacity="0">{window(muck_end, scan_end, loop)}</rect>
+    <rect {rect} fill="#b8c5d2" clip-path="url(#svr{cid})" opacity="0">{window(scan_end, 1, loop)}</rect>
+    <rect {rect} fill="url(#sv-hatch)" opacity="0">{window(fill_end, cure_end, loop)}</rect>
+    {undeveloped}
+    <circle cx="{x + w / 2:.1f}" cy="{y + CELL_H / 2}" r="{min(26, w / 2.5):.0f}" fill="#ffd166" opacity="0">
+      <animate attributeName="opacity" values="0;0;1;0;0" keyTimes="{times([0, drill_end, flash_peak, blast_end, 1])}"
+               dur="{loop:.2f}s" repeatCount="indefinite"/>
+    </circle>
+    <g opacity="0">{window(blast_end, muck_end, loop)}
+      <g transform="translate({x + w / 2 - 8:.1f},{y + CELL_H + 4})">
+        <animateTransform attributeName="transform" type="translate" additive="sum" values="0,0;7,0;0,0" dur="1.4s" repeatCount="indefinite"/>
+        <path d="M-7,-1 L0,-1 L0,5 L-8,5 Z" fill="#c9a94f" stroke="#1f5fbf" stroke-width="1"/>
+        <rect x="0" y="0" width="17" height="6" rx="1.5" fill="#2f80ed"/>
+        <rect x="10" y="-4" width="6" height="4" rx="1" fill="#1f5fbf"/>
+        <circle cx="4" cy="7" r="2.2" fill="#33414f"/><circle cx="14" cy="7" r="2.2" fill="#33414f"/>
+      </g>
+    </g>
+    <text x="{x + w / 2:.1f}" y="{y + CELL_H / 2 + 5}" style="font-size:16px;fill:#5b6876;text-anchor:middle" opacity="0">&#10003;{window(cure_end, 1, loop)}</text>
+    <text x="{x + 5:.1f}" y="{y + 13}" style="font-size:9px;font-weight:700;fill:#8a7a4a">{"P" if b.primary else "S"}</text>
+    {labels}
+  </g>"""
+
+
+def _svg(profile: MineProfile, ph, lay: Layout, blocks, waits, total: float, loop: float) -> str:
+    cells = "".join(_cell(i, b, lay, ph, total, loop) for i, b in enumerate(blocks))
+    right = lay.x(lay.cols - 1) + lay.cell_w + 6
+    drives = "".join(
+        f'<line x1="{X0 - 6}" y1="{y - 5}" x2="{right:.0f}" y2="{y - 5}" stroke="#cfd6de" stroke-width="5"/>'
+        f'<line x1="{X0 - 6}" y1="{y + CELL_H + 6}" x2="{right:.0f}" y2="{y + CELL_H + 6}" stroke="#cfd6de" stroke-width="5"/>'
+        for y in ROW_Y)
+
+    def frac(day):
+        return day / total
+
+    by_start = sorted(blocks, key=lambda b: b.start)
+    first = by_start[0]
+    cx = lambda b: lay.x(b.col) + lay.cell_w / 2
+    edges = [first.start]
+    for _, d in ph:
+        edges.append(edges[-1] + d)
+    bubbles = [
+        bubble(cx(first) + 120, ROW_Y[first.row] + CELL_H - 6, "pause", "Mucking shares the loaders with every other stope",
+               frac(edges[2]), frac(edges[2]) + 0.07, loop, shadow=SHADOW),
+        bubble(cx(first) + 60, ROW_Y[first.row] + 20, "clock", "Filling waits on the paste plant",
+               frac(edges[4]), frac(edges[4]) + 0.06, loop, shadow=SHADOW),
+    ]
+    secondary = next((b for b in by_start if not b.primary), None)
+    if secondary:
+        bubbles.append(bubble(cx(secondary), ROW_Y[secondary.row] + 20, "check", "Neighbors cured, clear to mine",
+                              frac(secondary.start), frac(secondary.start) + 0.07, loop, shadow=SHADOW))
+    shown = set()
+    for a, b, reason in waits:
+        if reason in shown or b - a < 2:
+            continue
+        shown.add(reason)
+        text = ("Next stope waits on development" if reason == "development"
+                else "Next stope waits on neighbors' paste")
+        bubbles.append(bubble(560, 128, "pause", text, frac(a), max(frac(b), frac(a) + 0.06), loop, shadow=SHADOW))
+
+    swatches = [("No tunnel", 'fill="#d3d9e0" stroke="#aab4bf" stroke-dasharray="2 2"'),
+                ("Not started", 'fill="#f1e3b8"'), ("Drill", 'fill="url(#sv-drill)"'),
+                ("Muck", 'fill="url(#sv-rubble)"'), ("Scan", 'fill="#cfe0f8" stroke="#2f80ed" stroke-dasharray="2 2"'),
+                ("Fill", 'fill="#b8c5d2"'), ("Cure", 'fill="url(#sv-hatch)"'), ("Done &#10003;", 'fill="#b8c5d2"'),
+                ("Loader", 'fill="#2f80ed" y="539" height="7"')]
+    legend = "".join(
+        f'<rect x="{40 + i * 88}" {attrs if name.startswith("Loader") else 'y="535" height="14" ' + attrs} width="14" rx="2"/>'
+        f'<text x="{60 + i * 88}" y="546" style="font-size:11px;fill:#4a5866">{name}</text>'
+        for i, (name, attrs) in enumerate(swatches))
+
+    return f"""
+<svg class="sv-grid" viewBox="0 0 1200 640" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <pattern id="sv-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="8" height="8" fill="#c8d3de"/><line x1="0" y1="0" x2="0" y2="8" stroke="#aebdcc" stroke-width="3"/>
+    </pattern>
+    <pattern id="sv-rubble" width="12" height="12" patternUnits="userSpaceOnUse">
+      <rect width="12" height="12" fill="#efe0b0"/>
+      <circle cx="3" cy="4" r="2.2" fill="#c9a94f"/><circle cx="9" cy="9" r="2.6" fill="#b8963d"/>
+    </pattern>
+    <pattern id="sv-drill" width="10" height="120" patternUnits="userSpaceOnUse">
+      <rect width="10" height="120" fill="#f1e3b8"/><line x1="5" y1="0" x2="5" y2="120" stroke="#a88a3a" stroke-dasharray="3 3"/>
+    </pattern>
+    <filter id="{SHADOW}" x="-20%" y="-20%" width="140%" height="160%">
+      <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#1b2a3a" flood-opacity="0.18"/>
+    </filter>
+  </defs>
+  <rect width="1200" height="640" fill="#eef1f4"/>
+  <text x="40" y="66" style="font-size:15px;font-weight:700;fill:#1b2a3a">Long section: looking at the ore body face-on</text>
+  <text x="40" y="85" style="font-size:11.5px;fill:#6b7785">Each block is one stope. P is mined first, S waits for both neighbours. <tspan style="font-weight:700;fill:#2f80ed">Click any block to look inside it.</tspan></text>
+  {drives}
+  {cells}
+  <rect id="sv-nb0" fill="none" stroke="#f5a524" stroke-width="3" stroke-dasharray="6 3" rx="3" display="none"/>
+  <rect id="sv-nb1" fill="none" stroke="#f5a524" stroke-width="3" stroke-dasharray="6 3" rx="3" display="none"/>
+  <rect id="sv-sel" fill="none" stroke="#2f80ed" stroke-width="3.5" rx="3" display="none"/>
+  {legend}
+  {"".join(bubbles)}
+</svg>"""
+
+
+CLOSEUP = """
+<svg class="sv-cu" viewBox="0 0 320 176" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <pattern id="cu-rubble" width="12" height="12" patternUnits="userSpaceOnUse">
+      <rect width="12" height="12" fill="#efe0b0"/>
+      <circle cx="3" cy="4" r="2.2" fill="#c9a94f"/><circle cx="9" cy="9" r="2.6" fill="#b8963d"/>
+    </pattern>
+    <pattern id="cu-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="8" height="8" fill="#c8d3de"/><line x1="0" y1="0" x2="0" y2="8" stroke="#aebdcc" stroke-width="3"/>
+    </pattern>
+  </defs>
+  <rect width="320" height="176" rx="8" fill="#dfe4ea"/>
+  <rect id="cu-l" x="66" y="30" width="60" height="116" stroke="#9aa7b4"/>
+  <rect id="cu-r" x="194" y="30" width="60" height="116" stroke="#9aa7b4"/>
+  <rect id="cu-ore" x="130" y="30" width="60" height="116" fill="#f1e3b8"/>
+  <rect id="cu-void" x="130" y="30" width="60" height="116" fill="#c3cbd4"/>
+  <rect id="cu-rub" x="130" y="30" width="60" height="116" fill="url(#cu-rubble)"/>
+  <rect id="cu-paste" x="130" y="146" width="60" height="0" fill="#b8c5d2"/>
+  <rect id="cu-cure" x="130" y="30" width="60" height="116" fill="url(#cu-hatch)"/>
+  <g id="cu-holes" stroke="#6b5418" stroke-width="1.8">
+    <line x1="139" y1="30" x2="139" y2="30"/><line x1="151" y1="30" x2="151" y2="30"/>
+    <line x1="163" y1="30" x2="163" y2="30"/><line x1="175" y1="30" x2="175" y2="30"/>
+  </g>
+  <path id="cu-scan" d="M130,30 L190,30 L199,66 L191,104 L190,146 L130,146 L125,92 Z" fill="#cfe0f8"
+        stroke="#2f80ed" stroke-width="2" stroke-dasharray="5 3"/>
+  <text id="cu-scanlbl" x="202" y="70" style="font-size:9px;fill:#2f80ed">overbreak</text>
+  <circle id="cu-flash" cx="160" cy="88" r="44" fill="#ffd166"/>
+  <rect id="cu-out" x="130" y="30" width="60" height="116" fill="none" stroke="#2f80ed" stroke-width="2"/>
+  <rect id="cu-top" x="0" y="14" width="320" height="16" fill="#cfd6de"/>
+  <rect id="cu-bot" x="0" y="146" width="320" height="16" fill="#cfd6de"/>
+  <text x="8" y="25.5" style="font-size:9.5px;fill:#4a5866">Drill level</text>
+  <text x="8" y="157.5" style="font-size:9.5px;fill:#4a5866">Mucking level</text>
+  <g id="cu-rig">
+    <line id="cu-rod" x1="0" y1="30" x2="0" y2="30" stroke="#4a5866" stroke-width="2.5" stroke-dasharray="4 2">
+      <animate attributeName="stroke-dashoffset" values="0;6" dur="0.25s" repeatCount="indefinite"/>
+    </line>
+    <circle id="cu-bit" cx="0" cy="30" r="2.6" fill="#33414f"/>
+    <rect x="-24" y="18" width="30" height="8" rx="2" fill="#f5a524"/>
+    <rect x="-22" y="13" width="8" height="6" rx="1" fill="#a86f00"/>
+    <rect x="-2.5" y="12" width="5" height="18" fill="#7d8a97"/>
+    <circle cx="-18" cy="27" r="3" fill="#33414f"/><circle cx="1" cy="27" r="3" fill="#33414f"/>
+    <text x="-9" y="10" style="font-size:8.5px;font-weight:700;fill:#a86f00;text-anchor:middle">Drill rig</text>
+  </g>
+  <line id="cu-pipe" x1="160" y1="14" x2="160" y2="146" stroke="#7d8a97" stroke-width="3"/>
+  <g id="cu-ld">
+    <path d="M-12,150 L-2,150 L-2,159 L-14,159 Z" fill="#c9a94f" stroke="#1f5fbf" stroke-width="1.5"/>
+    <rect x="-2" y="151" width="30" height="8" rx="2" fill="#2f80ed"/>
+    <rect x="16" y="146" width="9" height="6" rx="1" fill="#1f5fbf"/>
+    <circle cx="4" cy="160" r="3" fill="#33414f"/><circle cx="22" cy="160" r="3" fill="#33414f"/>
+    <text x="12" y="144" style="font-size:8.5px;font-weight:700;fill:#1f5fbf;text-anchor:middle">Loader</text>
+  </g>
+  <g style="font-size:9px;font-weight:600;fill:#5b6876;text-anchor:middle;paint-order:stroke;stroke:#ffffff;stroke-width:3px">
+    <text id="cu-nbl" x="96" y="42">Next stope</text>
+    <text id="cu-nbr" x="224" y="42">Next stope</text>
+    <text id="cu-lbl" x="160" y="132" style="font-size:10.5px;fill:#1b2a3a"></text>
+    <text id="cu-pipelbl" x="166" y="10" style="text-anchor:start;fill:#4a5866">Paste pipe</text>
+  </g>
+  <text id="cu-msg" x="160" y="92" style="font-size:22px;fill:#5b6876;text-anchor:middle"></text>
+</svg>"""
+
+
+def _panel(profile: MineProfile, base: Results, p: Pace) -> str:
+    ph = phases(profile, base.mucking.days)
+    cycle = sum(d for _, d in ph)
+    m = base.mucking
+
+    bar = "".join(
+        f'<div data-ph="{i}" style="flex:{d};background:{PHASE_STYLE[n][0]}" title="{n}: {d:.0f} days"></div>'
+        for i, (n, d) in enumerate(ph))
+    steps = " &#183; ".join(f'<a data-ph="{i}">{n} {d:.0f}</a>' for i, (n, d) in enumerate(ph))
+    short = ""
+    if m.days > m.min_days + 0.5:
+        short = (f'<div class="sv-note" style="color:#e5484d">Short of loaders: only {m.on_ore:.1f} free for ore, '
+                 f'so mucking takes <b>{m.days:.0f} days</b> instead of {m.min_days:.0f}.</div>')
+
+
+    return f"""
+<div class="sv-panel">
+  <h3>Inside one stope{_status(base)}</h3>
+  <div class="sv-who" id="sv-who"></div>
+  {CLOSEUP}
+  <div class="sv-what" id="sv-what"></div>
+  <div class="sv-sub">One stope's life &#183; {cycle:.0f} days</div>
+  <div class="sv-bar">{bar}<span id="sv-mark"></span></div>
+  <div class="sv-note">{steps} days. <i>Click a step to jump to it.</i></div>
+  {short}
+  <div class="sv-sub">A new stope every {max(p.stoping_days, p.development_days, p.needed_days):.1f} days</div>
+  <div class="sv-note">Set by <b>{_who(base)}</b>, the slowest of: stope crews {p.stoping_days:.1f} days, tunnels {p.development_days:.1f}, the rest of the mine {p.needed_days:.1f}.</div>
+</div>"""
+
+
+def _status(base: Results) -> str:
+    if base.bottleneck == "stoping":
+        return ' <span class="sv-tag">BOTTLENECK</span>'
+    label = next(s.label for s in base.stages if s.key == base.bottleneck)
+    return f'<small class="sv-ok">Not the bottleneck today. {label} is.</small>'
+
+
+def _who(base: Results) -> str:
+    return {"stoping": "the stopes themselves", "development": "development"}.get(base.bottleneck, base.bottleneck)
+
+
+def _playbar(total: float) -> str:
+    speeds = "".join(f'<button data-s="{v}"{" class=on" if v == DAYS_PER_SECOND else ""}>{n}</button>'
+                     for n, v in (("Slow", 2), ("Normal", DAYS_PER_SECOND), ("Fast", 12)))
+    return f"""
+<div class="sv-play">
+  <button id="sv-restart" title="Back to day 0">&#9198; Restart</button>
+  <button id="sv-pp">&#10074;&#10074; Pause</button>
+  <input type="range" id="sv-range" min="0" max="{total:.1f}" step="0.1" value="0">
+  <b id="sv-day">Day 0</b>
+  <span class="sv-speeds">{speeds}</span>
+  <span id="sv-stats"></span>
+</div>"""
+
+
+def stope_view(profile: MineProfile, base: Results) -> tuple[str, dict]:
+    if base.ore_mined_t <= 0:
+        label = next(s.label for s in base.stages if s.key == base.bottleneck)
+        html = (f'<div style="padding:120px 60px;font-size:15px;color:#4a5866">No ore is moving: '
+                f'<b>{label}</b> is fully used carrying tunnel waste, so no stope can start.</div>')
+        return html, {"blocks": [], "phases": [], "total": 1, "dps": DAYS_PER_SECOND}
+    lay = layout_for(profile)
+    blocks, waits = schedule(profile, base, lay)
+    ph = phases(profile, base.mucking.days)
+    cycle = sum(d for _, d in ph)
+    total = max(b.start for b in blocks) + cycle + 8
+    loop = total / DAYS_PER_SECOND
+    p = pace(profile, base)
+    html = (_svg(profile, ph, lay, blocks, waits, total, loop) + _playbar(total) + _panel(profile, base, p))
+    data = {
+        # row, col, x, y, width, start day, day its tunnel arrives, primary
+        "blocks": [[b.row, b.col, round(lay.x(b.col), 1), ROW_Y[b.row], round(lay.cell_w, 1),
+                    round(b.start, 3), round(b.developed_at, 3), b.primary] for b in blocks],
+        "phases": [[n, d] for n, d in ph],
+        "cellH": CELL_H,
+        "cycle": cycle,
+        "muckStart": ph[0][1] + ph[1][1],
+        "muckDays": ph[2][1],
+        "loadersOre": round(base.mucking.on_ore, 1),
+        "dilution": round(profile.stages.stoping.dilution.value * 100),
+        "tonnes": profile.stages.stoping.stope_tonnes.value,
+        "active": profile.stages.stoping.active_stopes.value,
+        "every": round(max(p.stoping_days, p.development_days, p.needed_days), 1),
+        "who": _who(base),
+        "total": total,
+        "dps": DAYS_PER_SECOND,
+    }
+    return html, data

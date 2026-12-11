@@ -1,0 +1,284 @@
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from mine_explainer.context import MineProfile
+from mine_explainer.validate import apply_overrides, get_param
+
+GRAMS_PER_OZ = 31.1035
+DAYS_PER_YEAR = 365
+
+
+@dataclass(frozen=True)
+class HoursStep:
+    label: str
+    hours: float
+
+
+@dataclass(frozen=True)
+class StageResult:
+    key: str
+    label: str
+    capacity_t: float
+    load_t: float
+    ore_limit_t: float
+
+    @property
+    def utilization(self) -> float:
+        return self.load_t / self.capacity_t if self.capacity_t else 0.0
+
+
+@dataclass(frozen=True)
+class Mucking:
+    loader_t_per_day: float
+    loaders: float
+    on_development: float
+    on_ore: float
+    idle: float
+    min_days: float
+    days: float
+    cycle_days: float
+    limited_by: str
+
+
+@dataclass(frozen=True)
+class Results:
+    hours: list[HoursStep]
+    stages: list[StageResult]
+    bottleneck: str
+    ore_mined_t: float
+    ore_milled_t: float
+    waste_moved_t: float
+    head_grade: float
+    oz_recovered_per_day: float
+    revenue_per_day: float
+    cost_per_day: float
+    cost_breakdown: dict[str, float]
+    margin_per_day: float
+    cost_per_oz: float
+    margin_per_extra_t: float
+    development_required_m: float
+    development_coverage: float
+    diesel_l_per_day: float
+    co2e_t_per_day: float
+    mucking: Mucking
+
+    @property
+    def oz_per_year(self) -> float:
+        return self.oz_recovered_per_day * DAYS_PER_YEAR
+
+    @property
+    def margin_per_year(self) -> float:
+        return self.margin_per_day * DAYS_PER_YEAR
+
+
+@dataclass(frozen=True)
+class Lever:
+    label: str
+    path: str
+    change: Callable[[float], float] = field(repr=False)
+
+
+@dataclass(frozen=True)
+class LeverResult:
+    label: str
+    path: str
+    old_value: float
+    new_value: float
+    margin_delta_per_year: float
+    oz_delta_per_year: float
+    new_bottleneck: str
+    cost_per_year: float = 0.0
+
+    @property
+    def net_per_year(self) -> float:
+        return self.margin_delta_per_year - self.cost_per_year
+
+
+LEVERS = [
+    Lever("Add one truck", "stages.hauling.truck_count", lambda v: v + 1),
+    Lever("Load trucks 5 points fuller", "stages.hauling.payload_fill", lambda v: min(v + 0.05, 1.0)),
+    Lever("Cut truck round trip 10%", "stages.hauling.cycle_min", lambda v: v * 0.9),
+    Lever("Raise truck uptime 3 points", "stages.hauling.availability", lambda v: min(v + 0.03, 0.98)),
+    Lever("Add one loader", "stages.loading.loader_count", lambda v: v + 1),
+    Lever("Shorten shift change 30 min", "time.shift_change_hours", lambda v: max(v - 0.5, 0)),
+    Lever("Raise hoist rate 10%", "stages.hoisting.rated_tph", lambda v: v * 1.1),
+    Lever("Raise hoist uptime 3 points", "stages.hoisting.availability", lambda v: min(v + 0.03, 0.98)),
+    Lever("Raise mill rate 10%", "stages.milling.rated_tph", lambda v: v * 1.1),
+    Lever("Raise mill uptime 3 points", "stages.milling.availability", lambda v: min(v + 0.03, 0.98)),
+    Lever("Recover 1 point more gold", "stages.milling.recovery", lambda v: min(v + 0.01, 0.98)),
+    Lever("Cut waste rock mixed in by 3 points", "stages.stoping.dilution", lambda v: max(v - 0.03, 0)),
+    Lever("Mine one more stope at once", "stages.stoping.active_stopes", lambda v: v + 1),
+    Lever("Drive tunnels 10% faster", "stages.development.rate_m_per_day", lambda v: v * 1.1),
+    Lever("Cut paste cure time 3 days", "stages.stoping.cure_days", lambda v: max(v - 3, 3)),
+]
+
+
+def productive_hours(profile: MineProfile, availability: float, efficiency: float) -> list[HoursStep]:
+    t = profile.time
+    scheduled = t.scheduled_hours.value
+    after_shift = scheduled - t.shift_change_hours.value
+    after_blast = after_shift - t.blast_clearance_hours.value
+    after_meal = max(after_blast - t.meal_break_hours.value, 0)
+    after_breakdowns = after_meal * availability
+    productive = after_breakdowns * efficiency
+    return [
+        HoursStep("Scheduled", scheduled),
+        HoursStep("Shift change", after_shift - scheduled),
+        HoursStep("Blasting and re-entry", after_blast - after_shift),
+        HoursStep("Meal breaks", after_meal - after_blast),
+        HoursStep("Breakdowns and maintenance", after_breakdowns - after_meal),
+        HoursStep("Waiting and delays", productive - after_breakdowns),
+        HoursStep("Productive", productive),
+    ]
+
+
+def run(profile: MineProfile) -> Results:
+    s = profile.stages
+    dilution = s.stoping.dilution.value
+    ore_factor = 1 + dilution
+
+    dev_waste = s.development.rate_m_per_day.value * s.development.waste_t_per_m.value
+    waste_up = dev_waste * s.development.waste_to_surface_fraction.value
+
+    ld, hl = s.loading, s.hauling
+    loader_hours = productive_hours(profile, ld.availability.value, ld.operating_efficiency.value)[-1].hours
+    truck_steps = productive_hours(profile, hl.availability.value, hl.operating_efficiency.value)
+    truck_hours = truck_steps[-1].hours
+
+    st = s.stoping
+    # Loaders muck the stopes and the development headings. Whatever development waste needs comes
+    # off the top, and the rest is shared across the stopes being mucked. Mucking can't go faster than
+    # the stope's draw points allow (muck_days), but too few loaders stretch it out.
+    loader_t = ld.bucket_rated_t.value * ld.bucket_fill.value * 60 / ld.cycle_min.value * loader_hours
+    ore_loader_cap = max(ld.loader_count.value * loader_t - dev_waste, 0.0)
+    stope_t = st.stope_tonnes.value * ore_factor
+    other_days = st.drill_blast_days.value + st.backfill_days.value + st.cure_days.value
+    cycle_cap = st.active_stopes.value * stope_t / (other_days + st.muck_days.value)
+    stoping_cap = min(cycle_cap, ore_loader_cap)
+    limited_by = "loaders" if ore_loader_cap < cycle_cap else "stope cycle"
+
+    # Daily tonnes each stage can move, and how much non-ore it must carry alongside the ore.
+    # Every stope needs tunnels driven to it first, so development caps how fast new ore opens up.
+    dev = s.development
+    dev_ore_limit = dev.rate_m_per_day.value * 1000 / dev.required_m_per_kt_ore.value * ore_factor
+
+    capacities = {
+        "development": (dev_ore_limit, 0.0),
+        "stoping": (stoping_cap, 0.0),
+        "hauling": (hl.truck_count.value * hl.payload_rated_t.value * hl.payload_fill.value
+                    * 60 / hl.cycle_min.value * truck_hours, waste_up),
+        "hoisting": (s.hoisting.rated_tph.value * 24 * s.hoisting.availability.value, waste_up),
+        "milling": (s.milling.rated_tph.value * 24 * s.milling.availability.value, 0.0),
+    }
+
+    # Express every stage as the most diluted ore per day it would let through to the mill.
+    limits = {k: max(cap - waste, 0.0) for k, (cap, waste) in capacities.items()}
+    bottleneck = min(limits, key=limits.get)
+    ore_milled = limits[bottleneck]
+    ore_mined = ore_milled / ore_factor
+
+    stages = [
+        StageResult(k, getattr(s, k).label, cap, ore_milled + waste, limits[k])
+        for k, (cap, waste) in capacities.items()
+    ]
+    stages.sort(key=lambda r: r.ore_limit_t)
+
+    grade = profile.ore.in_situ_grade.value
+    head_grade = (grade + dilution * st.dilution_grade.value) / ore_factor
+    oz = ore_milled * head_grade / GRAMS_PER_OZ * s.milling.recovery.value
+    price = profile.market.gold_price_per_oz.value
+    revenue = oz * price
+
+    c = profile.costs
+    hauled = ore_milled + waste_up
+    diesel_l = hauled * c.diesel_l_per_t_hauled.value
+    breakdown = {
+        "Fixed (labor, power, camp, overhead)": c.fixed_per_day.value,
+        "Mining (drill, blast, ground support)": (ore_milled + dev_waste) * c.mining_variable_per_t.value,
+        "Diesel": diesel_l * c.diesel_price_per_l.value,
+        "Backfill": ore_milled * c.backfill_per_t_ore.value,
+        "Milling": ore_milled * c.milling_variable_per_t.value,
+    }
+    cost = sum(breakdown.values())
+
+    # What one more tonne through the mill earns once fixed costs are already paid.
+    variable_per_t = (c.mining_variable_per_t.value + c.backfill_per_t_ore.value
+                      + c.milling_variable_per_t.value
+                      + c.diesel_l_per_t_hauled.value * c.diesel_price_per_l.value)
+    revenue_per_t = head_grade / GRAMS_PER_OZ * s.milling.recovery.value * price
+
+    dev_required = ore_mined / 1000 * s.development.required_m_per_kt_ore.value
+
+    # Mucking only stretches past the draw-point limit when loaders are what's holding the mine back.
+    loaders_binding = limited_by == "loaders" and ore_milled >= ore_loader_cap - 1e-6
+    muck_days = (max(st.muck_days.value, st.active_stopes.value * stope_t / ore_loader_cap - other_days)
+                 if loaders_binding and ore_loader_cap > 0 else st.muck_days.value)
+    mucking = Mucking(
+        loader_t_per_day=loader_t,
+        loaders=ld.loader_count.value,
+        on_development=dev_waste / loader_t if loader_t else 0.0,
+        on_ore=ore_milled / loader_t if loader_t else 0.0,
+        idle=max(ld.loader_count.value - (dev_waste + ore_milled) / loader_t, 0.0) if loader_t else 0.0,
+        min_days=st.muck_days.value,
+        days=muck_days,
+        cycle_days=other_days + muck_days,
+        limited_by=limited_by,
+    )
+
+    return Results(
+        hours=truck_steps,
+        stages=stages,
+        bottleneck=bottleneck,
+        ore_mined_t=ore_mined,
+        ore_milled_t=ore_milled,
+        waste_moved_t=dev_waste,
+        head_grade=head_grade,
+        oz_recovered_per_day=oz,
+        revenue_per_day=revenue,
+        cost_per_day=cost,
+        cost_breakdown=breakdown,
+        margin_per_day=revenue - cost,
+        cost_per_oz=cost / oz if oz else float("inf"),
+        margin_per_extra_t=revenue_per_t - variable_per_t,
+        development_required_m=dev_required,
+        development_coverage=s.development.rate_m_per_day.value / dev_required if dev_required else float("inf"),
+        diesel_l_per_day=diesel_l,
+        co2e_t_per_day=diesel_l * profile.emissions.diesel_kg_co2e_per_l.value / 1000,
+        mucking=mucking,
+    )
+
+
+def change_cost(base: MineProfile, overrides: dict[str, float], levers: list[Lever] = LEVERS) -> float:
+    """Rough yearly cost of moving levers away from the baseline: each lever's cost per step, times how
+    many steps it moved. Moving a lever the other way (fewer trucks, say) saves that money instead."""
+    total = 0.0
+    for lever in levers:
+        cost = base.lever_costs.get(lever.path)
+        if cost is None or lever.path not in overrides:
+            continue
+        old = get_param(base, lever.path).value
+        step = lever.change(old) - old
+        if step:
+            total += (overrides[lever.path] - old) / step * cost.value
+    return total
+
+
+def rank_levers(profile: MineProfile, levers: list[Lever] = LEVERS) -> list[LeverResult]:
+    base = run(profile)
+    ranked = []
+    for lever in levers:
+        old = get_param(profile, lever.path).value
+        new = lever.change(old)
+        if new == old:
+            continue
+        r = run(apply_overrides(profile, {lever.path: new}))
+        ranked.append(LeverResult(
+            lever.label, lever.path, old, new,
+            r.margin_per_year - base.margin_per_year,
+            r.oz_per_year - base.oz_per_year,
+            r.bottleneck,
+            cost.value if (cost := profile.lever_costs.get(lever.path)) else 0.0,
+        ))
+    # Rank by what's left after paying for the change, so cheap fixes can beat big ones.
+    ranked.sort(key=lambda x: x.net_per_year, reverse=True)
+    return ranked

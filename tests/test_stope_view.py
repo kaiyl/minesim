@@ -1,0 +1,99 @@
+from pathlib import Path
+
+import pytest
+
+from mine_explainer.context import load_profile
+from mine_explainer.engine import run
+from mine_explainer.stope_view import layout_for, pace, phases, schedule, stope_view
+from mine_explainer.validate import apply_overrides
+
+PROFILE = Path(__file__).parent.parent / "profiles" / "underground_gold.yaml"
+
+
+@pytest.fixture
+def profile():
+    return load_profile(PROFILE)
+
+
+def test_stope_life_matches_the_engine_cycle(profile):
+    st = profile.stages.stoping
+    engine_cycle = st.drill_blast_days.value + st.muck_days.value + st.backfill_days.value + st.cure_days.value
+    assert sum(d for _, d in phases(profile)) == engine_cycle
+
+
+def test_secondaries_never_start_before_their_neighbors_have_cured(profile):
+    lay = layout_for(profile)
+    cycle = sum(d for _, d in phases(profile))
+    blocks, _ = schedule(profile, run(profile), lay)
+    start = {(b.row, b.col): b.start for b in blocks}
+    for b in blocks:
+        if b.primary:
+            continue
+        for n in (b.col - 1, b.col + 1):
+            if 0 <= n < lay.cols:
+                assert start[(b.row, n)] + cycle <= b.start + 1e-9
+
+
+def test_no_stope_starts_before_development_reaches_it(profile):
+    blocks, _ = schedule(profile, run(profile))
+    assert all(b.start >= b.developed_at - 1e-9 for b in blocks)
+
+
+def test_never_more_stopes_running_than_the_profile_allows(profile):
+    cycle = sum(d for _, d in phases(profile))
+    blocks, _ = schedule(profile, run(profile))
+    for b in blocks:
+        running = sum(1 for o in blocks if o.start <= b.start < o.start + cycle)
+        assert running <= profile.stages.stoping.active_stopes.value
+
+
+def test_stopes_start_at_the_pace_the_mine_actually_uses_ore(profile):
+    r = run(profile)
+    p = pace(profile, r)
+    assert p.needed_days == pytest.approx(profile.stages.stoping.stope_tonnes.value / r.ore_mined_t)
+    assert p.needed_days > p.stoping_days
+
+
+def test_window_grows_with_active_stopes(profile):
+    small = layout_for(apply_overrides(profile, {"stages.stoping.active_stopes": 6})).cols
+    big = layout_for(apply_overrides(profile, {"stages.stoping.active_stopes": 20})).cols
+    assert big > small
+
+
+def test_development_sets_the_pace_when_it_is_the_bottleneck(profile):
+    slow = apply_overrides(profile, {"stages.development.rate_m_per_day": 20})
+    r = run(slow)
+    p = pace(slow, r)
+    assert r.bottleneck == "development"
+    assert p.needed_days == pytest.approx(p.development_days)
+    html, _ = stope_view(slow, r)
+    assert "Set by <b>development</b>" in html
+
+
+def test_every_block_can_be_clicked_and_inspected(profile):
+    r = run(profile)
+    html, data = stope_view(profile, r)
+    blocks, _ = schedule(profile, r)
+    assert len(data["blocks"]) == len(blocks)
+    assert all(f'data-b="{i}"' in html for i in range(len(blocks)))
+    assert [b[5] for b in data["blocks"]] == [round(b.start, 3) for b in blocks]
+    assert sum(d for _, d in data["phases"]) == pytest.approx(data["cycle"])
+    for control in ('id="sv-pp"', 'id="sv-range"', 'data-s="2"', 'id="cu-ld"'):
+        assert control in html
+
+
+def test_short_of_loaders_shows_longer_mucking(profile):
+    short = apply_overrides(profile, {"stages.loading.loader_count": 4})
+    r = run(short)
+    muck = dict(phases(short, r.mucking.days))["Muck"]
+    assert muck > profile.stages.stoping.muck_days.value
+    html, _ = stope_view(short, r)
+    assert "Short of loaders" in html
+
+
+def test_stopes_tab_says_when_it_is_the_bottleneck(profile):
+    few = apply_overrides(profile, {"stages.stoping.active_stopes": 5})
+    html, _ = stope_view(few, run(few))
+    assert "BOTTLENECK" in html
+    html, _ = stope_view(profile, run(profile))
+    assert "Not the bottleneck today. Hauling is." in html

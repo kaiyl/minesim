@@ -1,0 +1,508 @@
+# Fictional mid-size underground gold mine, benchmarked against public NI 43-101 technical
+# reports for comparable Canadian long-hole stoping mines, including Island Gold (2022).
+# Values sourced "draft" or "Judgment" are still guesses.
+
+mine:
+  name: Northbrook (fictional)
+  type: underground_gold
+  method: Long-hole open stoping with paste backfill
+  description: 'A mid-size underground gold mine. Ore is blasted in stopes, mucked by loaders, trucked
+    up the ramp to the shaft, hoisted to surface, and milled into gold.
+
+    '
+time:
+  scheduled_hours:
+    value: 24
+    unit: h/day
+    source: Two 12-hour shifts, standard for underground mines
+    confidence: high
+    range:
+    - 16
+    - 24
+  shift_change_hours:
+    value: 2.0
+    unit: h/day
+    source: draft, typical for two changes including travel to the work face
+    confidence: medium
+    range:
+    - 0.5
+    - 4
+    note: Underground crews can spend 30 to 60 minutes each way getting to the face.
+  blast_clearance_hours:
+    value: 1.5
+    unit: h/day
+    source: draft, typical central blast plus ventilation re-entry time
+    confidence: medium
+    range:
+    - 0.5
+    - 3
+  meal_break_hours:
+    value: 1.0
+    unit: h/day
+    source: draft
+    confidence: medium
+    range:
+    - 0
+    - 2
+ore:
+  in_situ_grade:
+    value: 5.8
+    unit: g/t
+    source: draft, typical for underground gold
+    confidence: medium
+    range:
+    - 2
+    - 15
+stages:
+  development:
+    label: Development
+    owner: Development superintendent
+    owner_kpi: Meters advanced vs plan
+    data_systems:
+    - Mine plan (e.g. Deswik)
+    - shift reports
+    - SAP PM
+    rate_m_per_day:
+      value: 45
+      unit: m/day
+      source: Set to cover production with some margin at 8 m per 1,000 t
+      confidence: medium
+      range:
+      - 15
+      - 70
+    required_m_per_kt_ore:
+      value: 8
+      unit: m/kt
+      source: 'Island Gold NI 43-101 (2022): 124 km of development for 13.5 Mt of ore, about 9 m per 1,000
+        t'
+      confidence: medium
+      range:
+      - 2
+      - 15
+      note: Development today opens the stopes mined a year or more from now.
+    waste_t_per_m:
+      value: 65
+      unit: t/m
+      source: 'Island Gold NI 43-101 (2022): 4.5 m x 4.5 m drifts at about 2.8 t/m3 with overbreak'
+      confidence: medium
+      range:
+      - 30
+      - 120
+    waste_to_surface_fraction:
+      value: 0.4
+      unit: fraction
+      source: draft, the rest is used underground as rockfill
+      confidence: low
+      range:
+      - 0
+      - 1
+  stoping:
+    label: Stoping and mucking
+    owner: Production superintendent, with mine engineering and geology
+    owner_kpi: Ore tonnes and grade vs plan, dilution
+    data_systems:
+    - Mine plan
+    - geology model (e.g. Leapfrog)
+    - cavity scans
+    - shift reports
+    active_stopes:
+      value: 24
+      unit: stopes
+      source: 'Derived from peer mine NI 43-101 reports: about 1,000 t/d per stope while mucking, so
+        20 to 25 stopes somewhere in their cycle'
+      confidence: medium
+      range:
+      - 4
+      - 36
+      note: Stopes in rotation at any time, each somewhere in its cycle.
+    stope_tonnes:
+      value: 10000
+      unit: t
+      source: 'Peer mine NI 43-101 reports: average stopes of roughly 8,000 to 12,000 t'
+      confidence: medium
+      range:
+      - 5000
+      - 100000
+    drill_blast_days:
+      value: 8
+      unit: days
+      source: draft
+      confidence: low
+      range:
+      - 2
+      - 30
+    muck_days:
+      value: 10
+      unit: days
+      source: 'Peer mine NI 43-101 reports: about 1,000 t/d per stope, so a 10,000 t stope takes about
+        10 days'
+      confidence: medium
+      range:
+      - 3
+      - 40
+      note: Fastest a stope can be emptied, limited by its draw points. Too few loaders stretch it.
+    backfill_days:
+      value: 6
+      unit: days
+      source: draft
+      confidence: low
+      range:
+      - 2
+      - 20
+    cure_days:
+      value: 14
+      unit: days
+      source: 'Judgment: paste is commonly left 14 to 28 days. Neither report gives a site figure'
+      confidence: low
+      range:
+      - 3
+      - 28
+    dilution:
+      value: 0.15
+      unit: fraction
+      source: 'Island Gold NI 43-101 (2022): 15% to 50% by stope. Other peer mine reports plan about 15%'
+      confidence: medium
+      range:
+      - 0
+      - 0.5
+      note: Waste rock that falls in with the ore. It fills mill capacity but carries almost no gold.
+    dilution_grade:
+      value: 0.4
+      unit: g/t
+      source: 'Island Gold NI 43-101 (2022): dilution at 0.5 g/t. Some peer reports assume zero grade'
+      confidence: medium
+      range:
+      - 0
+      - 2
+  loading:
+    label: Loaders
+    owner: Underground production supervisor
+    owner_kpi: Tonnes mucked per shift
+    data_systems:
+    - Fleet management system
+    - SAP PM
+    loader_count:
+      value: 10
+      unit: loaders
+      source: 'Peer mine NI 43-101 reports: about one loader per 600 to 700 t/d of production'
+      confidence: medium
+      range:
+      - 2
+      - 20
+    bucket_rated_t:
+      value: 17
+      unit: t
+      source: 'Manufacturer specs for common 17 t class underground loaders'
+      confidence: high
+      range:
+      - 5
+      - 25
+    bucket_fill:
+      value: 0.88
+      unit: fraction
+      source: draft
+      confidence: medium
+      range:
+      - 0.5
+      - 1.05
+    cycle_min:
+      value: 12
+      unit: min
+      source: 'Judgment: scoop, tram 100 to 200 m, dump, return. Gives about 1,000 t/d per loader, in
+        line with peer mines'
+      confidence: low
+      range:
+      - 2
+      - 20
+    availability:
+      value: 0.85
+      unit: fraction
+      source: "Judgment: share of the day a truck is mechanically fit to run. Sites track it in SAP PM"
+      confidence: low
+      range:
+      - 0.5
+      - 0.98
+    operating_efficiency:
+      value: 0.8
+      unit: fraction
+      source: draft, share of available time actually working
+      confidence: low
+      range:
+      - 0.4
+      - 0.98
+  hauling:
+    label: Hauling
+    owner: Underground production supervisor
+    owner_kpi: Tonnes hauled, truck availability
+    data_systems:
+    - Fleet management system
+    - payload sensors
+    - SAP PM
+    - fuel system
+    truck_count:
+      value: 10
+      unit: trucks
+      source: 'Scaled from peer mine NI 43-101 reports and Island Gold (2022): about one truck per 500 to
+        600 t/d'
+      confidence: medium
+      range:
+      - 1
+      - 20
+    payload_rated_t:
+      value: 55
+      unit: t
+      source: 'Manufacturer specs for common 55 t class underground trucks'
+      confidence: high
+      range:
+      - 20
+      - 65
+    payload_fill:
+      value: 0.85
+      unit: fraction
+      source: draft, operators often underload to protect the truck
+      confidence: medium
+      range:
+      - 0.5
+      - 1.1
+      note: Above 1.0 means overloading, which risks very expensive failures.
+    cycle_min:
+      value: 60
+      unit: min
+      source: 'Derived from peer mine fleets moving roughly 500 to 600 t/d per truck, which implies a round
+        trip near an hour'
+      confidence: low
+      range:
+      - 10
+      - 90
+    availability:
+      value: 0.85
+      unit: fraction
+      source: draft
+      confidence: medium
+      range:
+      - 0.5
+      - 0.98
+    operating_efficiency:
+      value: 0.8
+      unit: fraction
+      source: draft, includes queueing at loaders
+      confidence: low
+      range:
+      - 0.4
+      - 0.98
+  hoisting:
+    label: Hoisting
+    owner: Shaft and hoist superintendent
+    owner_kpi: Tonnes hoisted, hoist availability
+    data_systems:
+    - Hoist PLC/SCADA
+    - plant historian (e.g. PI)
+    rated_tph:
+      value: 380
+      unit: t/h
+      source: 'Typical of shafts at mid-size Canadian mines with about 20 t skips'
+      confidence: medium
+      range:
+      - 190
+      - 570
+    availability:
+      value: 0.9
+      unit: fraction
+      source: 'Island Gold NI 43-101 (2022): hoist mechanical availability 22 h/day'
+      confidence: medium
+      range:
+      - 0.5
+      - 0.98
+  milling:
+    label: Milling
+    owner: Process plant superintendent
+    owner_kpi: Throughput, recovery, ounces poured
+    data_systems:
+    - Plant historian (e.g. PI)
+    - LIMS for assays
+    - metallurgical accounting
+    rated_tph:
+      value: 260
+      unit: t/h
+      source: draft
+      confidence: low
+      range:
+      - 130
+      - 400
+    availability:
+      value: 0.93
+      unit: fraction
+      source: 'Island Gold NI 43-101 (2022): 92%. Peer mine reports range up to 95%'
+      confidence: medium
+      range:
+      - 0.6
+      - 0.98
+    recovery:
+      value: 0.93
+      unit: fraction
+      source: 'Peer mine NI 43-101 reports: life-of-mine recoveries of 92% to 96%'
+      confidence: high
+      range:
+      - 0.6
+      - 0.98
+costs:
+  fixed_per_day:
+    value: 500000
+    unit: USD/day
+    source: 'Set so total cost lands near US$140 to 160/t. Island Gold NI 43-101 (2022): US$135/t. Peer
+      mine reports run about US$110 to 160/t'
+    confidence: medium
+    range:
+    - 50000
+    - 2000000
+    note: Most mine costs are fixed, so extra tonnes through the bottleneck are nearly pure margin.
+  mining_variable_per_t:
+    value: 18
+    unit: USD/t moved
+    source: draft, drilling, explosives, ground support
+    confidence: low
+    range:
+    - 5
+    - 60
+  diesel_l_per_t_hauled:
+    value: 1.1
+    unit: L/t
+    source: draft
+    confidence: low
+    range:
+    - 0.2
+    - 4
+  diesel_price_per_l:
+    value: 1.25
+    unit: USD/L
+    source: draft, update to current price
+    confidence: low
+    range:
+    - 0.5
+    - 3
+  backfill_per_t_ore:
+    value: 9
+    unit: USD/t ore
+    source: draft
+    confidence: low
+    range:
+    - 0
+    - 30
+  milling_variable_per_t:
+    value: 20
+    unit: USD/t milled
+    source: draft
+    confidence: low
+    range:
+    - 5
+    - 60
+market:
+  gold_price_per_oz:
+    value: 3750
+    unit: USD/oz
+    source: Spot gold was about US$3,780/oz on December 7, 2026
+    confidence: high
+    range:
+    - 1000
+    - 10000
+emissions:
+  diesel_kg_co2e_per_l:
+    value: 2.68
+    unit: kg CO2e/L
+    source: Standard diesel combustion emission factor
+    confidence: high
+    range:
+    - 2.5
+    - 2.8
+# Rough yearly cost of pulling each lever once: capital spread over 5 years plus running costs.
+lever_costs:
+  stages.hoisting.rated_tph:
+    value: 2500000
+    unit: USD/yr
+    range: [0, 50000000]
+    source: "Judgment: hoist and skip upgrade of about US$12M over 5 years"
+    confidence: low
+  stages.hauling.availability:
+    value: 800000
+    unit: USD/yr
+    range: [0, 50000000]
+    source: "Judgment: more planned maintenance, a parts stock and an extra mechanic per shift"
+    confidence: low
+  stages.hauling.truck_count:
+    value: 1400000
+    unit: USD/yr
+    range: [0, 50000000]
+    source: "Judgment: a 55 t underground truck is about US$2M over 5 years, plus round-the-clock operators and maintenance"
+    confidence: low
+  stages.hauling.payload_fill:
+    value: 200000
+    unit: USD/yr
+    range: [0, 50000000]
+    source: "Judgment: payload monitoring and operator coaching"
+    confidence: low
+  stages.hauling.cycle_min:
+    value: 1000000
+    unit: USD/yr
+    range: [0, 50000000]
+    source: "Judgment: road upkeep, dispatch and traffic control to cut queueing"
+    confidence: low
+  stages.loading.loader_count:
+    value: 1300000
+    unit: USD/yr
+    range: [0, 50000000]
+    source: "Judgment: a 17 t loader is about US$1.8M over 5 years, plus operators and maintenance"
+    confidence: low
+  time.shift_change_hours:
+    value: 500000
+    unit: USD/yr
+    range: [0, 50000000]
+    source: "Judgment: hot-seat changeovers or extra personnel transport"
+    confidence: low
+  stages.hoisting.availability:
+    value: 1000000
+    unit: USD/yr
+    range: [0, 50000000]
+    source: "Judgment: extra planned maintenance"
+    confidence: low
+  stages.milling.rated_tph:
+    value: 3000000
+    unit: USD/yr
+    range: [0, 50000000]
+    source: "Judgment: a debottleneck project of about US$15M over 5 years"
+    confidence: low
+  stages.milling.availability:
+    value: 1000000
+    unit: USD/yr
+    range: [0, 50000000]
+    source: "Judgment: extra planned maintenance"
+    confidence: low
+  stages.milling.recovery:
+    value: 1000000
+    unit: USD/yr
+    range: [0, 50000000]
+    source: "Judgment: reagents and process tuning"
+    confidence: low
+  stages.stoping.dilution:
+    value: 2000000
+    unit: USD/yr
+    range: [0, 50000000]
+    source: "Judgment: tighter drilling, cable bolting and more cavity scans"
+    confidence: low
+  stages.stoping.active_stopes:
+    value: 2000000
+    unit: USD/yr
+    range: [0, 50000000]
+    source: "Judgment: an extra stope crew and equipment time"
+    confidence: low
+  stages.development.rate_m_per_day:
+    value: 2500000
+    unit: USD/yr
+    range: [0, 50000000]
+    source: "Judgment: one more development crew. The metres themselves are already costed per tonne"
+    confidence: low
+  stages.stoping.cure_days:
+    value: 1500000
+    unit: USD/yr
+    range: [0, 50000000]
+    source: "Judgment: more cement binder in the paste"
+    confidence: low

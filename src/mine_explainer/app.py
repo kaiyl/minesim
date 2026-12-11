@@ -1,0 +1,409 @@
+from pathlib import Path
+
+import altair as alt
+import pandas as pd
+import streamlit as st
+
+from mine_explainer.context import load_profile
+from mine_explainer.engine import change_cost, rank_levers, run
+from mine_explainer.formulas import Term, fmt, formulas
+from mine_explainer.numbers import explain
+from mine_explainer.scene import scene_html, stage_status
+from mine_explainer.validate import apply_overrides, get_param, validate
+
+PROFILE_PATH = Path(__file__).parents[2] / "profiles" / "underground_gold.yaml"
+
+# Sidebar groups in the order ore flows. Each group lists the engine stages it covers,
+# so the group holding the bottleneck can open itself. "pct" sliders show fractions as percents.
+CONTROLS = [
+    ("Development", ["development"], [
+        ("stages.development.rate_m_per_day", "Tunnel advance (m/day)", "int", 1),
+    ]),
+    ("Stoping and mucking", ["stoping"], [
+        ("stages.stoping.active_stopes", "Stopes mined at once", "int", 1),
+        ("stages.loading.loader_count", "Loaders (they muck the stopes)", "int", 1),
+    ]),
+    ("Hauling", ["hauling"], [
+        ("stages.hauling.truck_count", "Trucks", "int", 1),
+        ("stages.hauling.payload_fill", "How full trucks are loaded", "pct", 1),
+        ("stages.hauling.availability", "Truck uptime", "pct", 1),
+    ]),
+    ("Hoisting", ["hoisting"], [
+        ("stages.hoisting.rated_tph", "Hoist rate (t/h)", "int", 10),
+        ("stages.hoisting.availability", "Hoist uptime", "pct", 1),
+    ]),
+    ("Milling", ["milling"], [
+        ("stages.milling.rated_tph", "Mill rate (t/h)", "int", 10),
+    ]),
+    ("Gold price", [], [
+        ("market.gold_price_per_oz", "Gold price ($/oz)", "int", 50),
+    ]),
+    # Still adjustable, just tucked away so the main story stays simple.
+    ("More levers", [], [
+        ("stages.stoping.stope_tonnes", "Ore per stope (t)", "int", 1000),
+        ("stages.stoping.cure_days", "Paste cure time (days)", "int", 1),
+        ("stages.stoping.dilution", "Waste rock mixed in", "pct", 1),
+        ("stages.hauling.cycle_min", "Truck round trip (min)", "int", 1),
+        ("stages.milling.recovery", "Gold recovered", "pct", 1),
+        ("time.shift_change_hours", "Shift change (h/day)", "float", 0.25),
+        ("time.blast_clearance_hours", "Blasting and re-entry (h/day)", "float", 0.25),
+    ]),
+]
+
+
+ICONS = {"Development": "⛏️", "Stoping and mucking": "💥", "Hauling": "🚚", "Hoisting": "🏗️", "Milling": "⚙️", "Gold price": "💰"}
+SIDEBAR_CSS = """<style>
+[class*="st-key-grp_hot"] { border: 2px solid #e5484d !important; background: rgba(229, 72, 77, 0.10); }
+[class*="st-key-grp_cool"] { opacity: 0.92; }
+section[data-testid="stSidebar"] [data-testid="stVerticalBlock"] { gap: 0.3rem; }
+section[data-testid="stSidebar"] [class*="st-key-grp"] { padding: 0.6rem 0.8rem; }
+section[data-testid="stSidebar"] [data-testid="stSlider"] { padding-bottom: 0; }
+section[data-testid="stSidebar"] [data-testid="stSliderTickBar"] { display: none; }
+section[data-testid="stSidebar"] [data-testid="stWidgetLabel"] p { font-size: 0.85rem; }
+section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p { margin-bottom: 0; }
+section[data-testid="stSidebar"] h3 { padding: 0.2rem 0; font-size: 1.05rem; }
+section[data-testid="stSidebar"] [class*="st-key-grp"] > div:first-child [data-testid="stMarkdownContainer"] p { margin-bottom: 0.4rem; }
+section[data-testid="stSidebar"] [data-testid="stSlider"] { margin-bottom: 0.5rem; }
+h1 { font-weight: 800 !important; letter-spacing: -0.02em; }
+h2, h3 { font-weight: 700 !important; letter-spacing: -0.01em; }
+[data-testid="stMetric"] { background: #ffffff; box-shadow: 0 1px 3px rgba(20, 30, 50, 0.06); }
+[data-testid="stMetricValue"] { font-weight: 700; }
+[data-testid="stMetricLabel"] p { color: #6b7785; font-size: 0.85rem; }
+</style>"""
+
+LOWER_IS_BETTER = {"stages.stoping.dilution", "stages.stoping.cure_days", "stages.hauling.cycle_min",
+                   "time.shift_change_hours", "time.blast_clearance_hours"}
+
+
+def base_profile():
+    # Not cached: a cached profile outlives code reloads and its classes stop matching.
+    return load_profile(PROFILE_PATH)
+
+
+def money(x: float) -> str:
+    # Rounded for reading at a glance. The math section keeps the exact figures.
+    sign, a = ("-" if x < 0 else ""), abs(x)
+    if a >= 1e9:
+        return f"{sign}${a / 1e9:.1f}B"
+    if a >= 1e7:
+        return f"{sign}${a / 1e6:,.0f}M"
+    if a >= 1e5:
+        return f"{sign}${a / 1e6:.1f}M"
+    return f"{sign}${round(a, -1):,.0f}"
+
+
+def ounces(x: float) -> str:
+    a = abs(x)
+    return f"{a / 1000:,.0f}k oz" if a >= 1000 else f"{round(a, -1):,.0f} oz"
+
+
+def _from_widget(kind: str, value) -> float:
+    return value / 100 if kind == "pct" else float(value)
+
+
+def _current_overrides(profile) -> dict[str, float]:
+    overrides = {}
+    for _, _, controls in CONTROLS:
+        for path, _, kind, _ in controls:
+            if path in st.session_state:
+                value = _from_widget(kind, st.session_state[path])
+                if abs(value - get_param(profile, path).value) > 1e-9:
+                    overrides[path] = value
+    return overrides
+
+
+def _reset():
+    for _, _, controls in CONTROLS:
+        for path, *_ in controls:
+            st.session_state.pop(path, None)
+
+
+LABELS = {path: label for _, _, controls in CONTROLS for path, label, *_ in controls}
+
+
+def baseline_bar(base, overrides: dict[str, float]):
+    if not overrides:
+        st.caption("This is the **baseline**. Move any slider and the numbers below show the change from here.")
+        return
+    changes = []
+    for path, value in overrides.items():
+        p = get_param(base, path)
+        changes.append(f"{LABELS.get(path, path)} **{fmt(p.value, p.unit)} → {fmt(value, p.unit)}**")
+    left, right = st.columns([5, 1], vertical_alignment="center")
+    left.markdown("Changed from the baseline: " + " · ".join(changes))
+    right.button("↺ Reset to baseline", on_click=_reset, type="primary", width="stretch", key="reset_main")
+
+
+def sidebar(profile):
+    st.sidebar.button("↺ Reset to baseline", on_click=_reset, key="reset_side")
+    st.sidebar.caption(":red-badge[more gold now] means moving that lever helps today. "
+                       "No tag means it has no effect until the bottleneck moves.")
+
+    try:
+        current = apply_overrides(profile, _current_overrides(profile))
+        now = run(current)
+    except (ValueError, ZeroDivisionError):
+        current, now = None, None
+    if now:
+        label = next(x.label for x in now.stages if x.key == now.bottleneck)
+        st.sidebar.markdown(f"### :red[🔴 Bottleneck: {label}]")
+
+    def effect(path, kind, step) -> str:
+        # Nudge the lever one step in its helpful direction and see if the engine makes more gold.
+        if now is None:
+            return ""
+        if path == "market.gold_price_per_oz":
+            return ":blue-badge[Money only]"
+        p = get_param(current, path)
+        direction = -1 if path in LOWER_IS_BETTER else 1
+        nudge = step / 100 if kind == "pct" else step
+        value = min(max(p.value + direction * nudge, p.range[0]), p.range[1])
+        try:
+            gain = run(apply_overrides(current, {path: value})).oz_per_year - now.oz_per_year
+        except (ValueError, ZeroDivisionError):
+            return ""
+        if gain > now.oz_per_year * 0.001:
+            return f":red-badge[{'Lower' if direction < 0 else 'Raise'} it: more gold now]"
+        return ""
+
+    def slider(path, label, kind, step):
+        p = get_param(profile, path)
+        low, high = p.range
+        # The tag goes above its own slider so it can't be read as belonging to the next one.
+        note = effect(path, kind, step)
+        if note:
+            st.markdown(note)
+        if kind == "pct":
+            st.slider(f"{label} (%)", round(low * 100), round(high * 100),
+                      round(p.value * 100), step, key=path)
+        elif kind == "int":
+            st.slider(label, int(low), int(high), int(p.value), step, key=path)
+        else:
+            st.slider(label, float(low), float(high), float(p.value), float(step), key=path)
+
+    by_key = {x.key: x for x in now.stages} if now else {}
+    with st.sidebar:
+        st.markdown(SIDEBAR_CSS, unsafe_allow_html=True)
+        for title, stages, controls in CONTROLS:
+            if title == "More levers":
+                with st.expander(title):
+                    for path, label, kind, step in controls:
+                        slider(path, label, kind, step)
+                continue
+            hot = now is not None and now.bottleneck in stages
+            with st.container(border=True, key=f"grp_{'hot' if hot else 'cool'}_{title.split()[0].lower()}"):
+                head = f"{ICONS.get(title, '')} **{title}**"
+                if stages and stages[0] in by_key:
+                    head += " · " + stage_status(stages[0], by_key[stages[0]], current, short=True)
+                if hot:
+                    head += " &nbsp;:red-badge[BOTTLENECK]"
+                st.markdown(head)
+                for path, label, kind, step in controls:
+                    slider(path, label, kind, step)
+    return _current_overrides(profile)
+
+
+def hours_chart(results):
+    rows, running = [], 0.0
+    for step in results.hours:
+        if step.label in ("Scheduled", "Productive"):
+            rows.append({"step": step.label, "start": 0, "end": step.hours, "kind": "total"})
+            running = step.hours
+        else:
+            rows.append({"step": step.label, "start": running + step.hours, "end": running, "kind": "lost"})
+            running += step.hours
+    df = pd.DataFrame(rows)
+    chart = alt.Chart(df).mark_bar().encode(
+        x=alt.X("step:N", sort=None, title=None, axis=alt.Axis(labelAngle=-30)),
+        y=alt.Y("start:Q", title="Hours per truck per day"),
+        y2="end:Q",
+        color=alt.Color("kind:N", scale=alt.Scale(domain=["total", "lost"], range=["#4C78A8", "#E45756"]),
+                        legend=None),
+        tooltip=["step", alt.Tooltip("end:Q", format=".1f")],
+    )
+    st.altair_chart(chart, width="stretch")
+
+
+def levers_table(profile, r):
+    labels = {x.key: x.label for x in r.stages}
+    rows, idle = [], []
+    for lever in rank_levers(profile):
+        gain = lever.margin_delta_per_year
+        if abs(gain) <= 1:
+            idle.append(lever.label.lower())
+            continue
+        unit = get_param(profile, lever.path).unit
+        rows.append({
+            "Lever": lever.label,
+            "Change": f"{fmt(lever.old_value, unit)} → {fmt(lever.new_value, unit)}",
+            "Gold per year": ("+" if lever.oz_delta_per_year > 0 else "-") + ounces(lever.oz_delta_per_year),
+            "Money per year": ("+" if lever.net_per_year > 0 else "") + money(lever.net_per_year),
+            "Bottleneck after": labels.get(lever.new_bottleneck, lever.new_bottleneck),
+        })
+    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+    st.caption("Money per year is the extra margin minus a rough yearly cost of making the change. "
+               "The costs are guesses, listed under The math › Money.")
+    if idle:
+        st.caption("No effect right now: " + ", ".join(idle) + ". They don't touch the bottleneck.")
+
+
+LEVER_PATHS = {path for _, _, controls in CONTROLS for path, *_ in controls}
+CONF_DOT = {"high": "#2fb170", "medium": "#f5a524", "low": "#e5484d"}
+MATH_CSS = """<style>
+.fx { margin: 2px 0 14px; line-height: 2.1; font-size: 14px; }
+.fx .t { font-size: 12px; font-weight: 600; color: #4a5866; display: block; line-height: 1.4; }
+.chip { display: inline-block; border-radius: 6px; padding: 1px 8px; margin: 0 2px; font-size: 13px;
+        line-height: 1.5; vertical-align: middle; }
+.chip small { display: block; font-size: 10px; opacity: 0.8; line-height: 1.1; }
+.chip.lever { background: #2f80ed; color: #fff; }
+.chip.assume { background: #eef1f4; color: #1b2a3a; border: 1px solid #d3d9e0; }
+.chip.derived { background: #fff; color: #1b2a3a; border: 1px dashed #9aa7b4; }
+.chip i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-left: 5px; }
+.eq { font-weight: 700; color: #1b2a3a; }
+</style>"""
+MATH_GROUPS = [
+    ("development", "Development", ["development"]),
+    ("stoping", "Stoping and mucking", ["stoping", "loading"]),
+    ("hauling", "Hauling", ["hauling"]),
+    ("hoisting", "Hoisting", ["hoisting"]),
+    ("milling", "Milling", ["milling"]),
+    ("money", "Money and shift time", ["time", "ore", "costs", "market", "emissions", "lever_costs"]),
+]
+
+
+def _chip(t: Term) -> str:
+    if t.path is None:
+        return f'<span class="chip derived"><small>{t.label}</small>{t.text}</span>'
+    if t.path in LEVER_PATHS:
+        return f'<span class="chip lever"><small>{t.label}</small>{t.text}</span>'
+    dot = f'<i style="background:{CONF_DOT[t.confidence]}"></i>'
+    return f'<span class="chip assume"><small>{t.label}</small>{t.text}{dot}</span>'
+
+
+def _assumptions(profile, sections: list[str]):
+    rows = []
+    if "lever_costs" in sections:
+        for path, p in profile.lever_costs.items():
+            rows.append({"Assumption": f"cost of lever: {path.split('.')[-1].replace('_', ' ')}",
+                         "Value": fmt(p.value, p.unit), "Confidence": p.confidence, "Source": p.source,
+                         "Note": p.note or ""})
+    for section in sections:
+        if section == "lever_costs":
+            continue
+        obj = getattr(profile.stages, section, None) or getattr(profile, section)
+        for name in type(obj).model_fields:
+            p = getattr(obj, name)
+            path = f"{'stages.' if hasattr(profile.stages, section) else ''}{section}.{name}"
+            if hasattr(p, "confidence") and path not in LEVER_PATHS:
+                rows.append({"Assumption": name.replace("_", " "), "Value": fmt(p.value, p.unit),
+                             "Confidence": p.confidence, "Source": p.source, "Note": p.note or ""})
+    return pd.DataFrame(rows)
+
+
+def math_section(profile, r):
+    st.subheader("The math")
+    st.markdown(MATH_CSS + '<span class="chip lever"><small>you set it</small>Lever</span> '
+                '<span class="chip assume"><small>from the profile</small>Assumption<i style="background:#2fb170"></i></span> '
+                '<span class="chip derived"><small>worked out</small>Result of another line</span> '
+                '&nbsp; Dot = confidence: <span style="color:#2fb170">high</span>, '
+                '<span style="color:#f5a524">medium</span>, <span style="color:#e5484d">low</span>.',
+                unsafe_allow_html=True)
+    st.caption("Each stage's limit is worked out below. The smallest one is the bottleneck, and the whole mine "
+               "runs at that pace.")
+    all_f = formulas(profile, r)
+    for key, title, sections in MATH_GROUPS:
+        hot = key == r.bottleneck
+        with st.expander(f"🔴 {title} (bottleneck)" if hot else title, expanded=hot):
+            stage = getattr(profile.stages, key, None)
+            if stage is not None:
+                st.caption(f"Owner: {stage.owner} · Measured on: {stage.owner_kpi} · "
+                           f"Data: {', '.join(stage.data_systems)}")
+            html = "".join(
+                f'<div class="fx"><span class="t">{f.title}</span>'
+                + " ".join(_chip(x) if isinstance(x, Term) else x for x in f.parts)
+                + f' <span class="eq">= {f.result}</span></div>'
+                for f in all_f if f.stage == key)
+            st.markdown(html, unsafe_allow_html=True)
+            if key == "development":
+                st.caption(f"Tunnels are running at {r.development_coverage:.0%} of what today's production needs. "
+                           "Under 100% means the mine is eating into ore that's already opened up.")
+            if key == "hauling" and st.toggle("Where a truck's day goes", key="hours_hauling"):
+                hours_chart(r)
+            if key == "milling":
+                st.caption(f"Head grade {r.head_grade:.2f} g/t vs {profile.ore.in_situ_grade.value:.2f} g/t in the "
+                           "ground: the difference is waste rock mixed in.")
+            if key == "money":
+                st.caption(f"Diesel emissions: {r.co2e_t_per_day * 365:,.0f} t CO2e a year.")
+            df = _assumptions(profile, sections)
+            if len(df) and st.toggle("See all assumptions", key=f"assume_{key}"):
+                st.dataframe(df, hide_index=True, width="stretch")
+
+
+def main():
+    st.set_page_config(page_title="Mine Explainer", layout="wide")
+    base = base_profile()
+    overrides = sidebar(base)
+    profile = apply_overrides(base, overrides)
+
+    st.title(base.mine.name)
+    st.caption(f"{base.mine.method}. {base.mine.description}")
+
+    issues = validate(profile)
+    for issue in issues:
+        (st.error if issue.level == "error" else st.warning)(f"{issue.path}: {issue.message}")
+    if any(i.level == "error" for i in issues):
+        st.stop()
+
+    r = run(profile)
+    b = run(base)
+    changed = bool(overrides)
+
+    def delta(now, then, fn):
+        diff = now - then
+        return None if not changed or abs(diff) < 0.5 else ("+" if diff > 0 else "-") + fn(abs(diff))
+
+    baseline_bar(base, overrides)
+    k = st.columns(4)
+    # Added trucks, loaders, crews and upgrades cost money the engine's fixed costs don't cover.
+    extra = change_cost(base, overrides)
+    margin = r.margin_per_year - extra
+    cost_oz = r.cost_per_oz + extra / r.oz_per_year if r.oz_per_year else 0
+    why = explain(profile, r, extra)
+    tip = {key: "\n\n".join(steps) for key, steps in why.items()}
+    k[0].metric("Gold per year", ounces(r.oz_per_year), border=True, help=tip["gold"],
+                delta=delta(r.oz_per_year, b.oz_per_year, ounces))
+    cost_ok = r.oz_recovered_per_day and b.oz_recovered_per_day
+    k[1].metric("Cost per ounce", money(cost_oz) if r.oz_recovered_per_day else "No gold", border=True,
+                help=tip["cost"],
+                delta=delta(cost_oz, b.cost_per_oz, money) if cost_ok else None, delta_color="inverse")
+    k[2].metric("Margin per year", money(margin), border=True, help=tip["margin"],
+                delta=delta(margin, b.margin_per_year, money))
+    moved = changed and r.bottleneck != b.bottleneck
+    k[3].metric("Bottleneck", r.bottleneck.title(), border=True, help=tip["bottleneck"],
+                delta=f"was {b.bottleneck.title()}" if moved else None, delta_color="off")
+
+    with st.expander("How these four numbers are worked out"):
+        cols = st.columns(4)
+        for col, (key, title) in zip(cols, [("gold", "Gold per year"), ("cost", "Cost per ounce"),
+                                             ("margin", "Margin per year"), ("bottleneck", "Bottleneck")]):
+            col.markdown(f"**{title}**\n\n{why[key][0]}")
+            col.caption(" ".join(why[key][1:]))
+    if abs(extra) > 1:
+        what = "the equipment, crews and upgrades you added" if extra > 0 else "what you took away (a saving)"
+        st.caption(f"Cost and margin include about **{money(abs(extra))} a year** for {what}, using the rough "
+                   "lever costs in The math › Money. Big changes would also need capital, ventilation, power and "
+                   "permits that this model leaves out.")
+    st.markdown("**Start here.** Ore goes from the stopes, up the ramp by truck, up the shaft, and into the mill. "
+                "The :red[red stage] limits the whole mine. Change its levers in the sidebar and watch the red "
+                "move to the next stage.")
+    st.iframe(scene_html(profile, r), height=660)
+
+    st.subheader("What to fix first")
+    st.caption(f"One more tonne through the bottleneck is worth about {money(r.margin_per_extra_t)}, "
+               "because most of the mine's costs are fixed.")
+    levers_table(profile, r)
+
+    math_section(profile, r)
+
+
+main()

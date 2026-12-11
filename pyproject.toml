@@ -1,0 +1,23 @@
+[project]
+name = "mine-explainer"
+version = "0.1.0"
+description = "An interactive explainer for a fictional underground gold mine: follow the ore, find the bottleneck, see what each lever is worth."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.14.4",
+    "pyyaml>=6.0.4",
+    "streamlit>=1.68.0",
+]
+
+[project.scripts]
+mine-explainer = "mine_explainer:main"
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
