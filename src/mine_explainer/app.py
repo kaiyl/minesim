@@ -85,16 +85,6 @@ def base_profile():
     return load_profile(PROFILE_PATH)
 
 
-ADVICE = {
-    "development": "We can't open new ore fast enough. Drive the tunnels faster before anything else.",
-    "stoping": "Not enough stopes are ready. Mine more at once, add loaders, or cut the paste cure time.",
-    "hauling": "The trucks can't keep up and ore is piling up at the loaders. Add trucks, load them fuller, "
-               "or cut the round trip.",
-    "hoisting": "The shaft is the choke point. Get hoist uptime up before buying a bigger hoist.",
-    "milling": "The mill is full and ore is stacking up on surface. Raise the mill rate or its uptime.",
-}
-
-
 def money(x: float) -> str:
     # Rounded for reading at a glance. The math section keeps the exact figures.
     sign, a = ("-" if x < 0 else ""), abs(x)
@@ -410,11 +400,10 @@ def main():
                    "permits that this model leaves out.")
     with st.container(border=True, key="advisor"):
         best = next((x for x in rank_levers(profile) if x.net_per_year > 1), None)
-        tip = (f" Best single move: **{best.label.lower()}**, worth about {money(best.net_per_year)} a year "
-               "after its cost." if best else "")
-        st.markdown(f"💡 **Recommendation:** {ADVICE[r.bottleneck]}{tip}")
-        st.caption("Ore goes from the stopes, up the ramp by truck, up the shaft and into the mill. The red stage "
-                   "limits the whole mine. Change its levers in the sidebar and watch the red move.")
+        st.markdown(f"💡 **Recommendation:** {best.label} (+{money(best.net_per_year)}/yr)" if best
+                    else "💡 **Recommendation:** Nothing on the list pays for itself right now.")
+    st.caption("Ore goes from the stopes, up the ramp by truck, up the shaft and into the mill. The red stage "
+               "limits the whole mine. Change its levers in the sidebar and watch the red move.")
     st.iframe(scene_html(profile, r), height=660)
 
     st.subheader("What to fix first")
