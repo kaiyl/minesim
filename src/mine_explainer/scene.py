@@ -269,6 +269,7 @@ def _leave_bubble(payload_fill: float, start: float, end: float, T: float) -> st
 
 
 LOAD_PASS_MIN = 1.5  # Judgment: one bucket from the remuck bay into a truck parked beside it.
+MIN_PASS_S = 0.8  # Real loading is quick next to a 60 min round trip, so stretch it enough to watch.
 BAY_X, POINT_X, DUMP_X = 546, 585, 500
 
 
@@ -309,19 +310,20 @@ def _loading_truck_limited(period: float, pass_s: float, trip_s: float, passes: 
     kt.append(1)
     stock_end = load + stocked * trip_s / T
 
-    pile_ry = ";".join(f"{(2 + 4 * p / n) if p else 0:.2f}" for p in pile)
+    pile_ry = ";".join(f"{(2 + 5 * p / n) if p else 0:.2f}" for p in pile)
     parts = [
-        f'<rect x="{BAY_X - 14}" y="503" width="28" height="15" rx="2" fill="#cfd6de"/>',
-        f'<ellipse cx="{BAY_X}" cy="512" rx="11" ry="0" fill="#b8963d">'
+        f'<rect x="{BAY_X - 16}" y="504" width="32" height="20" rx="3" fill="#cfd6de"/>',
+        f'<ellipse cx="{BAY_X}" cy="518" rx="13" ry="0" fill="#b8963d">'
         f'<animate attributeName="ry" values="{pile_ry}" keyTimes="{_times(pile_t)}" calcMode="discrete" '
         f'dur="{T:.2f}s" repeatCount="indefinite"/></ellipse>',
+        f'<text x="{BAY_X}" y="534" class="lbl" style="font-size:9px">remuck bay</text>',
         f'<g>{_window(0, load, T)}{_truck_parked(470, _bed(n, payload_fill, dumps, T))}</g>',
-        _leave_bubble(payload_fill, max(dumps[-1], load - 0.4 / T), load, T),
+        _leave_bubble(payload_fill, dumps[max(n - 2, 0)], load, T),
     ]
     if stocked:
         parts.append(_bubble(BAY_X, 488, "clock", "No truck. Loader fills the remuck bay",
                              load + 0.01, min(load + trip_s / T, stock_end), T))
-    if 1 - stock_end > 0.6 / T:
+    if 1 - stock_end > 1.5 / T:
         text = "Bay full. Loader waits for a truck" if stocked == n else "Loader waits for the next truck"
         parts.append(_bubble(BAY_X, 488, "pause", text, stock_end + 0.01, 1, T))
     bucket = "".join(
@@ -1248,7 +1250,7 @@ def scene_html(profile: MineProfile, r: Results) -> str:
         # a truck every round trip x points / trucks. With one point the ramp trucks are the ones it loads.
         points = max(1, min(moving, round(m.on_ore)))
         period = haul_s * points / max(moving, 1)
-        pass_s = LOAD_PASS_MIN * per_min
+        pass_s = max(LOAD_PASS_MIN * per_min, MIN_PASS_S)
         if points == 1 and period >= max(1, passes) * pass_s:
             dwell = max(1, passes) * pass_s / haul_s
         loading = _loading_truck_limited(period, pass_s, s.loading.cycle_min.value * per_min, passes,

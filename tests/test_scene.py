@@ -55,7 +55,7 @@ def test_one_truck_is_drawn_once_and_parks_at_the_loader(profile):
     html = scene_html(one, run(one))
     assert html.count('class="truck"') == 1
     assert 'keyPoints="0;0;0.5;1"' in html
-    assert "Bay full. Loader waits for a truck" in html
+    assert "Loader fills the remuck bay" in html
 
 
 def test_moving_never_reads_above_what_a_stage_can_move(profile):
