@@ -105,3 +105,16 @@ def test_tunnel_faces_fire_in_the_central_blast(profile):
                                                       - t.meal_break_hours.value / 2) / working)
     html = scene_html(profile, run(profile))
     assert 'id="devSvg"' in html and "Central blast" in html
+
+
+def test_stopes_waiting_on_development_say_so(profile):
+    q = apply_overrides(profile, {"stages.hauling.truck_count": 10, "stages.hauling.cycle_min": 20,
+                                  "stages.milling.rated_tph": 300})
+    r = run(q)
+    assert r.bottleneck == "development"
+    assert "waiting on new tunnels" in scene_html(q, r)
+
+
+def test_loader_stocks_the_bay_when_a_trip_just_fits(profile):
+    q = apply_overrides(profile, {"stages.hauling.truck_count": 1, "stages.hauling.cycle_min": 20})
+    assert "Loader fills the remuck bay" in scene_html(q, run(q))

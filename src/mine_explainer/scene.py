@@ -45,7 +45,7 @@ def _stope(y1: float, y2: float, half: int) -> str:
     return " ".join(f"{x:.0f},{y:.0f}" for x, y in pts)
 
 
-WAITING_ON = {"hauling": "trucks", "hoisting": "the hoist", "milling": "the mill"}
+WAITING_ON = {"development": "new tunnels", "hauling": "trucks", "hoisting": "the hoist", "milling": "the mill"}
 
 
 def _stoping_area(active: int, busy: float, bottleneck: str = "") -> str:
@@ -280,7 +280,7 @@ def _loading_truck_limited(period: float, pass_s: float, trip_s: float, passes: 
     n = max(1, passes)
     T = max(period, n * pass_s)
     load = n * pass_s / T
-    stocked = min(n, int((1 - load) * T / trip_s))
+    stocked = min(n, int((1 - load) * T / trip_s + 1e-6))
     home = BAY_X if stocked else POINT_X
     xs, kt, flip, flip_t, ore, dumps = [], [], [], [], [], []
     pile_t, pile = [0.0], [stocked]
