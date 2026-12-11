@@ -4,6 +4,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
+from mine_explainer.coach import coach
 from mine_explainer.context import load_profile
 from mine_explainer.controls import CONTROLS, LEVER_PATHS
 from mine_explainer.engine import change_cost, rank_levers, run
@@ -38,8 +39,9 @@ h2, h3 { font-weight: 700 !important; letter-spacing: -0.01em; }
 [data-testid="stMetric"] [data-testid="stTooltipIcon"] svg,
 [data-testid="stMetric"] [data-testid="stTooltipHoverTarget"] svg { color: #f5c542 !important;
                                                                       stroke: #f5c542 !important; opacity: 1; }
-[class*="st-key-advisor"] { background: #fff8e1; border-color: #f5c542 !important; }
-[class*="st-key-takeaways"] ul { margin-bottom: 0; }
+[class*="st-key-takeaways"] { background: #fff8e1; border-color: #f5c542 !important; }
+[class*="st-key-takeaways"] ul { margin-bottom: 0; list-style: none; padding-left: 0; }
+[class*="st-key-takeaways"] li { margin-bottom: 0.35rem; }
 </style>"""
 
 LOWER_IS_BETTER = {"stages.stoping.dilution", "stages.stoping.cure_days", "stages.hauling.cycle_min",
@@ -314,23 +316,12 @@ def math_section(profile, r):
                 st.dataframe(df, hide_index=True, width="stretch")
 
 
-def takeaways(profile, r):
-    stages = {x.key: x for x in r.stages}
-    neck = stages[r.bottleneck]
-    others = sorted((x for x in r.stages if x.key != r.bottleneck), key=lambda x: x.ore_limit_t)
-    nxt = others[0]
-    stops = -sum(h.hours for h in r.hours if h.label in ("Shift change", "Blasting and re-entry", "Meal breaks"))
-    working = profile.time.scheduled_hours.value - stops
+def takeaways(base, profile, overrides, r, b, best):
+    # Each rerun is a move by the player, so the mine fact changes as they play.
+    st.session_state["coach_turn"] = st.session_state.get("coach_turn", -1) + 1
+    lines = coach(base, profile, overrides, r, b, best, st.session_state["coach_turn"])
     with st.container(border=True, key="takeaways"):
-        st.markdown("**📌 Takeaways**")
-        st.markdown(
-            f"- **{neck.label} sets the pace** at {round(neck.ore_limit_t, -2):,.0f} t of ore a day, plus the waste rock "
-            f"riding along. Next tightest is "
-            f"{nxt.label.lower()} ({spare(nxt, r.ore_milled_t)}), so that's where the limit moves if you fix this one.\n"
-            f"- **Machines work {working:.1f} of 24 hours.** Shift change, meals and the central blast take "
-            f"{stops:.1f} h before anything breaks. Trucks end up with {r.hours[-1].hours:.1f} productive hours.\n"
-            f"- **One more tonne through the bottleneck is worth about {money(r.margin_per_extra_t)}**, because most "
-            "of the mine's costs are fixed. Fixing the bottleneck pays, fixing anything else doesn't.")
+        st.markdown("\n".join(f"- {x.icon} **{x.title}:** {x.text}" for x in lines))
 
 
 def main():
@@ -387,11 +378,8 @@ def main():
         st.caption(f"Cost and margin include about **{money(abs(extra))} a year** for {what}, using the rough "
                    "lever costs in The math › Money. Big changes would also need capital, ventilation, power and "
                    "permits that this model leaves out.")
-    with st.container(border=True, key="advisor"):
-        best = next((x for x in rank_levers(profile) if x.net_per_year > 1), None)
-        st.markdown(f"💡 **Recommendation:** {best.label} (+{money(best.net_per_year)}/yr)" if best
-                    else "💡 **Recommendation:** Nothing on the list pays for itself right now.")
-    takeaways(profile, r)
+    best = next((x for x in rank_levers(profile) if x.net_per_year > 1), None)
+    takeaways(base, profile, overrides, r, b, best)
     st.caption("Ore goes from the stopes, up the ramp by truck, up the shaft and into the mill. The red stage "
                "limits the whole mine. Change its levers in the sidebar and watch the red move.")
     st.iframe(scene_html(profile, r), height=660)
