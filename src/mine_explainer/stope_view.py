@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 from mine_explainer.context import MineProfile
 from mine_explainer.engine import Results
-from mine_explainer.svgkit import bubble, times, window
+from mine_explainer.svgkit import bubble, times, window, windows
 
 ROWS = 3
 ROW_Y = [118, 262, 406]
@@ -159,7 +159,35 @@ def round_starts(b: Block, ph: list[tuple[str, float]]) -> list[float]:
     return [first + k * ph[1][1] / b.rounds for k in range(b.rounds)]
 
 
-def _cell(i: int, b: Block, lay: Layout, ph: list[tuple[str, float]], total: float, loop: float) -> str:
+def loader_turns(blocks: list[Block], ph: list[tuple[str, float]], crews: int) -> list[list[tuple[float, float]]]:
+    """When each stope has a loader. Loaders work the stopes with broken ore oldest first, and the rest
+    wait their turn, so the drawing never shows more loaders than the mine has free for ore."""
+    wins = [(b.start + ph[0][1], b.start + ph[0][1] + ph[1][1]) for b in blocks]
+    edges = sorted({t for w in wins for t in w})
+    turns: list[list[tuple[float, float]]] = [[] for _ in blocks]
+    for a, z in zip(edges, edges[1:]):
+        waiting = sorted((i for i, (s, e) in enumerate(wins) if s <= a and e >= z), key=lambda i: wins[i][0])
+        for i in waiting[:crews]:
+            if turns[i] and abs(turns[i][-1][1] - a) < 1e-9:
+                turns[i][-1] = (turns[i][-1][0], z)
+            else:
+                turns[i].append((a, z))
+    return turns
+
+
+def _gaps(spans, a: float, z: float):
+    out, at = [], a
+    for s, e in spans:
+        if s > at + 1e-9:
+            out.append((at, s))
+        at = max(at, e)
+    if z > at + 1e-9:
+        out.append((at, z))
+    return out
+
+
+def _cell(i: int, b: Block, lay: Layout, ph: list[tuple[str, float]], total: float, loop: float,
+          turns: list[tuple[float, float]]) -> str:
     x, y, w = lay.x(b.col), ROW_Y[b.row], lay.cell_w
     edges = [b.start]
     for _, d in ph:
@@ -194,6 +222,7 @@ def _cell(i: int, b: Block, lay: Layout, ph: list[tuple[str, float]], total: flo
                 f'{mode}repeatCount="indefinite"/></rect></clipPath>')
 
     rect = f'x="{x:.1f}" y="{y}" width="{w:.1f}" height="{CELL_H}"'
+    on = [(a / total, z / total) for a, z in turns]
     undeveloped = ""
     if dev_end > 0:
         undeveloped = f"""
@@ -212,7 +241,9 @@ def _cell(i: int, b: Block, lay: Layout, ph: list[tuple[str, float]], total: flo
     <rect {rect} fill="url(#sv-hatch)" opacity="0">{window(fill_end, cure_end, loop)}</rect>
     {undeveloped}
     {flashes}
-    <g opacity="0">{window(drill_end, muck_end, loop)}
+    <text x="{x + w / 2:.1f}" y="{y + CELL_H - 6}" style="font-size:8.5px;font-weight:600;fill:#8a6700;text-anchor:middle"
+          opacity="0">no loader{windows(_gaps(on, drill_end, muck_end), loop)}</text>
+    <g opacity="0">{windows(on, loop)}
       <g transform="translate({x + w / 2 - 8:.1f},{y + CELL_H + 4})">
         <animateTransform attributeName="transform" type="translate" additive="sum" values="0,0;7,0;0,0" dur="1.4s" repeatCount="indefinite"/>
         <path d="M-7,-1 L0,-1 L0,5 L-8,5 Z" fill="#c9a94f" stroke="#b98900" stroke-width="1"/>
@@ -227,8 +258,10 @@ def _cell(i: int, b: Block, lay: Layout, ph: list[tuple[str, float]], total: flo
   </g>"""
 
 
-def _svg(profile: MineProfile, ph, lay: Layout, blocks, waits, total: float, loop: float) -> str:
-    cells = "".join(_cell(i, b, lay, ph, total, loop) for i, b in enumerate(blocks))
+def _svg(profile: MineProfile, ph, lay: Layout, blocks, waits, total: float, loop: float, turns) -> str:
+    cells = "".join(_cell(i, b, lay, ph, total, loop, turns[i]) for i, b in enumerate(blocks))
+    # The grid is a stretch of the ore body, not the stopes being worked, so say both numbers.
+    planned, active = len(blocks), profile.stages.stoping.active_stopes.value
     right = lay.x(lay.cols - 1) + lay.cell_w + 6
     drives = "".join(
         f'<line x1="{X0 - 6}" y1="{y - 5}" x2="{right:.0f}" y2="{y - 5}" stroke="#cfd6de" stroke-width="5"/>'
@@ -292,8 +325,8 @@ def _svg(profile: MineProfile, ph, lay: Layout, blocks, waits, total: float, loo
   </defs>
   <rect width="1200" height="640" fill="#eef1f4"/>
   <text x="40" y="66" style="font-size:15px;font-weight:700;fill:#1b2a3a">Long section: looking at the ore body face-on</text>
-  <text x="40" y="85" style="font-size:11.5px;fill:#6b7785">Each block is one stope. P is mined first, S waits for both neighbours. <tspan style="font-weight:700;fill:#2f80ed">Click any block to look inside it.</tspan></text>
-  <text x="40" y="102" style="font-size:11.5px;fill:#6b7785">&#128165; Stopes fire in rounds at the central blast, with the tunnel faces. Some days one fires, some days several.</text>
+  <text x="40" y="85" style="font-size:11.5px;fill:#6b7785">Each block is one stope: <tspan style="font-weight:700;fill:#1b2a3a">{planned} in this section of the ore body</tspan>. Your slider sets how many are worked at once (<tspan style="font-weight:700;fill:#1b2a3a">{active:.0f}</tspan>).</text>
+  <text x="40" y="102" style="font-size:11.5px;fill:#6b7785">P is mined first, S waits for both neighbours. &#128165; Stopes fire in rounds at the central blast. <tspan style="font-weight:700;fill:#2f80ed">Click any block to look inside it.</tspan></text>
   {drives}
   {cells}
   <rect id="sv-nb0" fill="none" stroke="#f5a524" stroke-width="3" stroke-dasharray="6 3" rx="3" display="none"/>
@@ -446,7 +479,10 @@ def stope_view(profile: MineProfile, base: Results) -> tuple[str, dict]:
     total = max(b.start for b in blocks) + cycle + 8
     loop = total / DAYS_PER_SECOND
     p = pace(profile, base)
-    html = (_svg(profile, ph, lay, blocks, waits, total, loop) + _playbar(total) + _panel(profile, base, p))
+    m = base.mucking
+    crews = max(1, math.ceil(m.loaders - m.on_development - 1e-9))
+    turns = loader_turns(blocks, ph, crews)
+    html = (_svg(profile, ph, lay, blocks, waits, total, loop, turns) + _playbar(total) + _panel(profile, base, p))
     data = {
         # row, col, x, y, width, start day, day its tunnel arrives, primary, blast rounds
         "blocks": [[b.row, b.col, round(lay.x(b.col), 1), ROW_Y[b.row], round(lay.cell_w, 1),
@@ -457,9 +493,12 @@ def stope_view(profile: MineProfile, base: Results) -> tuple[str, dict]:
         "muckStart": ph[0][1],
         "muckDays": ph[1][1],
         "loadersOre": round(base.mucking.on_ore, 1),
+        "crews": crews,
+        "turns": [[[round(a, 2), round(z, 2)] for a, z in t] for t in turns],
         "dilution": round(profile.stages.stoping.dilution.value * 100),
         "tonnes": profile.stages.stoping.stope_tonnes.value,
         "active": profile.stages.stoping.active_stopes.value,
+        "planned": len(blocks),
         "every": round(max(p.stoping_days, p.development_days, p.needed_days), 1),
         "who": _who(base),
         "total": total,

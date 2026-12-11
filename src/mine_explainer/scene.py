@@ -894,6 +894,7 @@ PAGE = Template("""
 
   function drawStope(day) {
     const i = sv.sel, b = SV.blocks[i], s = bstate(i, day), nbs = neighbours(i);
+    const hasLoader = (SV.turns[i] || []).some(t => day >= t[0] && day < t[1]);
     const cured = nbs.length ? Math.max(...nbs.map(n => SV.blocks[n][5] + SV.cycle)) : 0;
     const waitingOnNb = s.name === "Waiting" && !b[7] && cured > day;
     outline("sv-sel", i, true);
@@ -905,6 +906,9 @@ PAGE = Template("""
     else if (waitingOnNb) what = "<b>Waiting on its neighbours.</b> Their paste cures on day " + Math.ceil(cured) + ".";
     else if (s.name === "Waiting") what = "<b>Ready.</b> Its turn comes on day " + Math.ceil(b[5]) + ".";
     else if (s.name === "Done") what = "<b>Done.</b> Mined, filled and cured.";
+    else if (s.name === "Muck" && s.sinceFire >= 1 && !hasLoader)
+      what = "<b>Round " + (s.round + 1) + " of " + s.rounds + ", waiting for a loader.</b> Broken ore sits here until one is free. " +
+        "The mine has " + SV.crews + " loader" + (SV.crews > 1 ? "s" : "") + " free for ore, and older stopes go first.";
     else if (s.name === "Muck") what = "<b>Round " + (s.round + 1) + " of " + s.rounds + (s.sinceFire < 1 ? " fired" : ", mucking") +
       ".</b> " + (s.sinceFire < 1 ? TEXT.Fire : TEXT.Muck);
     else what = "<b>" + VERB[s.name] + (s.d > 1 ? " &#183; day " + (Math.floor(s.k) + 1) + " of " + Math.round(s.d) : "") + ".</b> " + TEXT[s.name];
@@ -942,7 +946,7 @@ PAGE = Template("""
     vis("cu-scan", n === "Scan"); vis("cu-scanlbl", n === "Scan");
     vis("cu-pipe", n === "Fill");
     attr("cu-pipe", { y2: top + h - paste });
-    vis("cu-ld", n === "Muck");
+    vis("cu-ld", n === "Muck" && hasLoader);
     const LBL = { NoTunnel: "Ore", Waiting: "Ore", Drill: "Ore", Muck: flash ? "Blast!" : "Broken ore",
                   Scan: "Laser scan", Fill: "Paste", Cure: "Paste hardening", Done: "Solid paste" };
     byId("cu-lbl").textContent = LBL[n];
@@ -988,9 +992,9 @@ PAGE = Template("""
     });
     byId("sv-day").textContent = "Day " + Math.floor(day);
     byId("sv-range").value = day;
-    byId("sv-stats").innerHTML = "<b>" + active + "</b> of " + SV.active + " stopes busy &#183; <b>" +
-      Math.round(ore / 1000).toLocaleString() + "k t</b> mucked<br><b>" + mucking + "</b> being mucked, sharing <b>" +
-      SV.loadersOre + "</b> loaders<br>&#128165; Today's blasts: <b>" + (fired ? fired + " stope" + (fired > 1 ? "s" : "") : "tunnel faces only") + "</b>";
+    byId("sv-stats").innerHTML = "<b>" + active + "</b> of " + SV.active + " stopes busy (" + SV.planned + " in this section) &#183; <b>" +
+      Math.round(ore / 1000).toLocaleString() + "k t</b> mucked<br><b>" + mucking + "</b> with broken ore, <b>" + Math.min(mucking, SV.crews) +
+      "</b> being mucked right now<br>&#128165; Today's blasts: <b>" + (fired ? fired + " stope" + (fired > 1 ? "s" : "") : "tunnel faces only") + "</b>";
     drawStope(day);
   }
 
