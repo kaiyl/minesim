@@ -10,6 +10,7 @@ CONTROLS = [
     ]),
     ("Hauling", ["hauling"], [
         ("stages.hauling.truck_count", "Trucks", "int", 1),
+        ("stages.hauling.cycle_min", "Truck round trip (min)", "int", 1),
         ("stages.hauling.payload_fill", "How full trucks are loaded", "pct", 1),
         ("stages.hauling.availability", "Truck uptime", "pct", 1),
     ]),
@@ -20,6 +21,10 @@ CONTROLS = [
     ("Milling", ["milling"], [
         ("stages.milling.rated_tph", "Mill rate (t/h)", "int", 10),
     ]),
+    # Shift change takes hours from every machine at once, so it gets its own group.
+    ("Working day", [], [
+        ("time.shift_change_hours", "Shift change (h/day)", "float", 0.25),
+    ]),
     ("Gold price", [], [
         ("market.gold_price_per_oz", "Gold price ($/oz)", "int", 50),
     ]),
@@ -28,9 +33,7 @@ CONTROLS = [
         ("stages.stoping.stope_tonnes", "Ore per stope (t)", "int", 1000),
         ("stages.stoping.cure_days", "Paste cure time (days)", "int", 1),
         ("stages.stoping.dilution", "Waste rock mixed in", "pct", 1),
-        ("stages.hauling.cycle_min", "Truck round trip (min)", "int", 1),
         ("stages.milling.recovery", "Gold recovered", "pct", 1),
-        ("time.shift_change_hours", "Shift change (h/day)", "float", 0.25),
         ("time.blast_clearance_hours", "Blasting and re-entry (h/day)", "float", 0.25),
     ]),
 ]

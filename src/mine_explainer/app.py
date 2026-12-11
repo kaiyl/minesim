@@ -14,7 +14,7 @@ from mine_explainer.validate import apply_overrides, get_param, validate
 
 PROFILE_PATH = Path(__file__).parents[2] / "profiles" / "underground_gold.yaml"
 
-ICONS = {"Development": "⛏️", "Stoping and mucking": "💥", "Hauling": "🚚", "Hoisting": "🏗️", "Milling": "⚙️", "Gold price": "💰"}
+ICONS = {"Development": "⛏️", "Stoping and mucking": "💥", "Hauling": "🚚", "Hoisting": "🏗️", "Milling": "⚙️", "Working day": "🕒", "Gold price": "💰"}
 SIDEBAR_CSS = """<style>
 [class*="st-key-grp_hot"] { border: 2px solid #e5484d !important; background: rgba(229, 72, 77, 0.10); }
 [class*="st-key-grp_cool"] { opacity: 0.92; }
@@ -296,8 +296,12 @@ def math_section(profile, r):
                 for f in all_f if f.stage == key)
             st.markdown(html, unsafe_allow_html=True)
             if key == "development":
-                st.caption(f"Tunnels are running at {r.development_coverage:.0%} of what today's production needs. "
-                           "Under 100% means the mine is eating into ore that's already opened up.")
+                rate = profile.stages.development.rate_m_per_day.value
+                if r.development_coverage <= 1.001:
+                    st.caption(f"Crews are driving flat out at {rate:.0f} m/day. Development sets the pace.")
+                else:
+                    st.caption(f"Today's production needs {r.development_required_m:.0f} m of tunnel a day. Crews "
+                               f"can drive {rate:.0f}, so they have {r.development_coverage - 1:.0%} to spare.")
             if key == "hauling" and st.toggle("Where a truck's day goes", key="hours_hauling"):
                 hours_chart(r)
             if key == "milling":

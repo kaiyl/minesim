@@ -44,7 +44,6 @@ def test_improving_a_non_bottleneck_does_nothing(profile):
 def test_more_dilution_means_fewer_ounces(profile):
     base = run(profile)
     dirty = run(apply_overrides(profile, {"stages.stoping.dilution": 0.25}))
-    assert dirty.ore_milled_t == pytest.approx(base.ore_milled_t)
     assert dirty.oz_per_year < base.oz_per_year
 
 
@@ -90,8 +89,19 @@ def test_extra_loaders_sit_idle_instead_of_speeding_up_mucking(profile):
 
 
 def test_a_mine_that_moves_no_ore_reports_zero_gold_without_crashing(profile):
-    r = run(apply_overrides(profile, {"stages.hauling.truck_count": 1}))
+    r = run(apply_overrides(profile, {"stages.hauling.truck_count": 0}))
     assert r.ore_milled_t == 0 and r.oz_per_year == 0
+
+
+def test_development_slows_to_what_the_trucks_can_carry(profile):
+    one = run(apply_overrides(profile, {"stages.hauling.truck_count": 1}))
+    d = profile.stages.development
+    waste_up_per_t = (d.required_m_per_kt_ore.value / 1000 / (1 + profile.stages.stoping.dilution.value)
+                      * d.waste_t_per_m.value * d.waste_to_surface_fraction.value)
+    hauling = next(x for x in one.stages if x.key == "hauling")
+    assert one.ore_milled_t == pytest.approx(hauling.capacity_t / (1 + waste_up_per_t))
+    assert hauling.utilization == pytest.approx(1.0)
+    assert one.development_required_m < d.rate_m_per_day.value / 10
 
 
 def test_levers_are_ranked_by_net_after_their_cost(profile):
