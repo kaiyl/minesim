@@ -115,7 +115,7 @@ def baseline_bar(base, overrides: dict[str, float]):
 def earns(lever) -> str:
     """The same money sentence for every recommendation: what it earns after paying for itself."""
     gain = ("+" if lever.net_per_year > 0 else "") + money(lever.net_per_year)
-    cost = f"after its ~{money(lever.cost_per_year)} cost" if lever.cost_per_year > 0 else "with no added cost"
+    cost = f"after its ~{money(lever.cost_per_year)} a year to run" if lever.cost_per_year > 0 else "with no added cost"
     return f"Earns about {gain} a year {cost}."
 
 
@@ -236,8 +236,9 @@ def levers_table(profile, r):
             "Bottleneck after": labels.get(lever.new_bottleneck, lever.new_bottleneck),
         })
     st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
-    st.caption("Earns per year is the extra margin from more gold, minus the yearly cost of making the change. "
-               "The costs are rough guesses, listed under The math › Money.")
+    st.caption("Cost per year is what the change costs to run each year: equipment paid off over its life, crews "
+               "and upkeep. It isn't a one-time price. Earns per year is the extra margin from more gold, minus that "
+               "cost. The costs are rough guesses, listed under The math › Money.")
     if idle:
         st.caption("No effect right now: " + ", ".join(idle) + ". They don't touch the bottleneck.")
 
