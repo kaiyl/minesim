@@ -112,6 +112,16 @@ def baseline_bar(base, overrides: dict[str, float]):
     right.button("↺ Reset to baseline", on_click=_reset, type="primary", width="stretch", key="reset_main")
 
 
+def next_red(r, best) -> str:
+    """Where the red goes once the recommendation is done, so the trainee knows what comes next."""
+    if best.new_bottleneck != r.bottleneck:
+        label = next(x.label for x in r.stages if x.key == best.new_bottleneck)
+        return f" Then {label} is the limit."
+    if best.path == "stages.loading.loader_count":
+        return " Then the stopes themselves are the limit."
+    return ""
+
+
 def sidebar(profile):
     st.sidebar.button("↺ Reset to baseline", on_click=_reset, key="reset_side")
 
@@ -380,7 +390,7 @@ def main():
         if best is None:
             st.markdown("💡 **Recommendation:** Nothing on the list pays for itself right now.")
         elif lever_stage(best.path) == r.bottleneck:
-            st.markdown(f"💡 **Recommendation:** {best.label} (+{money(best.net_per_year)}/yr)")
+            st.markdown(f"💡 **Recommendation:** {best.label} (+{money(best.net_per_year)}/yr).{next_red(r, best)}")
         else:
             # Two stages can be nearly tied, so fixing the red one alone barely helps. Say so, rather than
             # point at another stage with no reason given.

@@ -305,9 +305,39 @@ def lever_stage(path: str) -> str:
     return LEVER_STAGE.get(parts[1], parts[1]) if parts[0] == "stages" else ""
 
 
+# Levers counted in whole machines or stopes, with how to say "add this many".
+COUNTED = {
+    "stages.hauling.truck_count": lambda n: f"Add {n} truck{'s' if n > 1 else ''}",
+    "stages.loading.loader_count": lambda n: f"Add {n} loader{'s' if n > 1 else ''}",
+    "stages.stoping.active_stopes": lambda n: f"Mine {n} more stope{'s' if n > 1 else ''} at once",
+}
+
+
+def sized(profile: MineProfile, rec: LeverResult, most: int = 30) -> LeverResult:
+    """For trucks, loaders and stopes, how many to add before the red moves on: to another stage, or
+    within stoping from loaders to the stopes themselves. Past that, one more adds no ore."""
+    if rec.path not in COUNTED:
+        return rec
+    base = run(profile)
+    old = get_param(profile, rec.path).value
+    at = lambda n: run(apply_overrides(profile, {rec.path: old + n}))
+    n, r = 1, at(1)
+    while n < most and r.bottleneck == base.bottleneck:
+        nxt = at(n + 1)
+        if nxt.ore_milled_t - r.ore_milled_t < 1:
+            break
+        n, r = n + 1, nxt
+    unit = rec.cost_per_year / (rec.new_value - old) if rec.new_value != old else 0.0
+    return LeverResult(COUNTED[rec.path](n), rec.path, old, old + n,
+                       r.margin_per_year - base.margin_per_year, r.oz_per_year - base.oz_per_year,
+                       r.bottleneck, unit * n)
+
+
 def recommend(profile: MineProfile) -> LeverResult | None:
     """The best paying lever on the red stage, so the advice always matches what the mine shows.
-    Falls back to the best paying lever anywhere when nothing on the red stage pays."""
+    Falls back to the best paying lever anywhere when nothing on the red stage pays.
+    Trucks, loaders and stopes come sized: as many as it takes to move the red."""
     bottleneck = run(profile).bottleneck
     paying = [x for x in rank_levers(profile) if x.net_per_year > 1]
-    return next((x for x in paying if lever_stage(x.path) == bottleneck), paying[0] if paying else None)
+    best = next((x for x in paying if lever_stage(x.path) == bottleneck), paying[0] if paying else None)
+    return sized(profile, best) if best else None

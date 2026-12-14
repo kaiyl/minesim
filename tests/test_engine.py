@@ -190,8 +190,7 @@ def test_demo_adding_trucks_loaders_stopes_and_tunnels_in_turn_reaches_the_mill(
 
 
 def test_recommendation_always_names_a_lever_on_the_red_stage():
-    from mine_explainer.engine import LEVERS, lever_stage, recommend
-    from mine_explainer.validate import get_param
+    from mine_explainer.engine import lever_stage, recommend
     p = load_profile(PROFILE)
     for _ in range(40):
         r = run(p)
@@ -203,8 +202,7 @@ def test_recommendation_always_names_a_lever_on_the_red_stage():
         # Off the red stage only when nothing on it pays, like two stages nearly tied.
         on_red = [x for x in rank_levers(p) if lever_stage(x.path) == r.bottleneck]
         assert lever_stage(rec.path) == r.bottleneck or all(x.net_per_year <= 1 for x in on_red), (r.bottleneck, rec.label)
-        lever = next(lv for lv in LEVERS if lv.path == rec.path)
-        p = apply_overrides(p, {rec.path: lever.change(get_param(p, rec.path).value)})
+        p = apply_overrides(p, {rec.path: rec.new_value})
     assert run(p).ore_milled_t > run(load_profile(PROFILE)).ore_milled_t * 2
 
 
@@ -224,3 +222,15 @@ def test_stopes_working_depends_on_the_ore_moved_not_how_many_stopes_are_planned
         working.append(r.mucking.stopes_working)
     assert max(working) - min(working) < 1e-6
     assert working[0] < 8
+
+
+def test_recommendation_says_how_many_trucks_or_loaders_move_the_red():
+    from mine_explainer.engine import recommend
+    base = load_profile(PROFILE)
+    first = recommend(base)
+    assert (first.label, first.new_bottleneck) == ("Add 1 truck", "stoping")
+    two_trucks = apply_overrides(base, {"stages.hauling.truck_count": 2})
+    rec = recommend(two_trucks)
+    assert rec.label == "Add 2 loaders" and rec.new_value == 5
+    after = run(apply_overrides(two_trucks, {rec.path: rec.new_value}))
+    assert after.mucking.limited_by != "loaders" or after.bottleneck != "stoping"
