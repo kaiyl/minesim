@@ -2,6 +2,8 @@
 
 [![tests](https://github.com/kaiyl/minesim/actions/workflows/tests.yml/badge.svg)](https://github.com/kaiyl/minesim/actions/workflows/tests.yml)
 
+**Try it live: [minesim.streamlit.app](https://minesim.streamlit.app)** (if it has been asleep, it takes about 30 seconds to wake up)
+
 A mine-management sim and teaching tool: an interactive walkthrough of a fictional underground gold mine, built for someone new to mining who needs to understand how ore becomes gold and what limits it.
 
 ![The whole-mine view: ore moves from the stopes, up the ramp by truck, up the shaft and into the mill. Hauling is red because it's the bottleneck.](docs/scene.png)
