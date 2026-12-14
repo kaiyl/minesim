@@ -115,8 +115,8 @@ def baseline_bar(base, overrides: dict[str, float]):
 def earns(lever) -> str:
     """The same money sentence for every recommendation: what it earns after paying for itself."""
     gain = ("+" if lever.net_per_year > 0 else "") + money(lever.net_per_year)
-    cost = f"after its ~{money(lever.cost_per_year)} a year to run" if lever.cost_per_year > 0 else "with no added cost"
-    return f"Earns about {gain} a year {cost}."
+    cost = f", after ~{money(lever.cost_per_year)} a year in running costs" if lever.cost_per_year > 0 else " with no added cost"
+    return f"Earns about {gain} a year{cost}."
 
 
 def next_red(r, best) -> str:
