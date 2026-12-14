@@ -228,7 +228,7 @@ def test_recommendation_says_how_many_trucks_or_loaders_move_the_red():
     from mine_explainer.engine import recommend
     base = load_profile(PROFILE)
     first = recommend(base)
-    assert (first.label, first.new_bottleneck) == ("Add 1 truck", "stoping")
+    assert (first.label, first.new_bottleneck) == ("Add one truck", "stoping")
     two_trucks = apply_overrides(base, {"stages.hauling.truck_count": 2})
     rec = recommend(two_trucks)
     assert rec.label == "Add 2 loaders" and rec.new_value == 5

@@ -306,10 +306,11 @@ def lever_stage(path: str) -> str:
 
 
 # Levers counted in whole machines or stopes, with how to say "add this many".
+# One reads as a word, so a single step matches the lever's name in the What to fix first table.
 COUNTED = {
-    "stages.hauling.truck_count": lambda n: f"Add {n} truck{'s' if n > 1 else ''}",
-    "stages.loading.loader_count": lambda n: f"Add {n} loader{'s' if n > 1 else ''}",
-    "stages.stoping.active_stopes": lambda n: f"Mine {n} more stope{'s' if n > 1 else ''} at once",
+    "stages.hauling.truck_count": lambda n: "Add one truck" if n == 1 else f"Add {n} trucks",
+    "stages.loading.loader_count": lambda n: "Add one loader" if n == 1 else f"Add {n} loaders",
+    "stages.stoping.active_stopes": lambda n: "Mine one more stope at once" if n == 1 else f"Mine {n} more stopes at once",
 }
 
 

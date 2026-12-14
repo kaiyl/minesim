@@ -112,6 +112,13 @@ def baseline_bar(base, overrides: dict[str, float]):
     right.button("↺ Reset to baseline", on_click=_reset, type="primary", width="stretch", key="reset_main")
 
 
+def earns(lever) -> str:
+    """The same money sentence for every recommendation: what it earns after paying for itself."""
+    gain = ("+" if lever.net_per_year > 0 else "") + money(lever.net_per_year)
+    cost = f"after its ~{money(lever.cost_per_year)} cost" if lever.cost_per_year > 0 else "with no added cost"
+    return f"Earns about {gain} a year {cost}."
+
+
 def next_red(r, best) -> str:
     """Where the red goes once the recommendation is done, so the trainee knows what comes next."""
     if best.new_bottleneck != r.bottleneck:
@@ -224,12 +231,13 @@ def levers_table(profile, r):
             "Lever": lever.label,
             "Change": f"{fmt(lever.old_value, unit)} → {fmt(lever.new_value, unit)}",
             "Gold per year": ("+" if lever.oz_delta_per_year > 0 else "-") + ounces(lever.oz_delta_per_year),
-            "Money per year": ("+" if lever.net_per_year > 0 else "") + money(lever.net_per_year),
+            "Cost per year": money(lever.cost_per_year) if lever.cost_per_year > 0 else "None",
+            "Earns per year, after cost": ("+" if lever.net_per_year > 0 else "") + money(lever.net_per_year),
             "Bottleneck after": labels.get(lever.new_bottleneck, lever.new_bottleneck),
         })
     st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
-    st.caption("Money per year is the extra margin minus a rough yearly cost of making the change. "
-               "The costs are guesses, listed under The math › Money.")
+    st.caption("Earns per year is the extra margin from more gold, minus the yearly cost of making the change. "
+               "The costs are rough guesses, listed under The math › Money.")
     if idle:
         st.caption("No effect right now: " + ", ".join(idle) + ". They don't touch the bottleneck.")
 
@@ -390,14 +398,13 @@ def main():
         if best is None:
             st.markdown("💡 **Recommendation:** Nothing on the list pays for itself right now.")
         elif lever_stage(best.path) == r.bottleneck:
-            st.markdown(f"💡 **Recommendation:** {best.label} (+{money(best.net_per_year)}/yr).{next_red(r, best)}")
+            st.markdown(f"💡 **Recommendation:** {best.label}. {earns(best)}{next_red(r, best)}")
         else:
             # Two stages can be nearly tied, so fixing the red one alone barely helps. Say so, rather than
             # point at another stage with no reason given.
             red, behind = r.stages[0].label, r.stages[1].label
             st.markdown(f"💡 **Recommendation:** Nothing on {red} pays on its own right now, because "
-                        f"{behind} is right behind it. Best elsewhere: {best.label} "
-                        f"(+{money(best.net_per_year)}/yr)")
+                        f"{behind} is right behind it. Best elsewhere: {best.label}. {earns(best)}")
     st.caption("Ore goes from the stopes, up the ramp by truck, up the shaft and into the mill. The red stage "
                "limits the whole mine. Change its levers in the sidebar and watch the red move.")
     st.iframe(scene_html(profile, r, reset=_rn()), height=660)
