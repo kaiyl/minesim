@@ -9,9 +9,10 @@ from mine_explainer.validate import apply_overrides
 PROFILE = Path(__file__).parent.parent / "profiles" / "underground_gold.yaml"
 
 
-# The demo baseline starts at one truck. These tests check how a fully equipped mine behaves.
+# The demo baseline starts at one truck and slow tunnels. These tests check how a fully equipped mine behaves.
 FULL_MINE = {"stages.hauling.truck_count": 10, "stages.hauling.cycle_min": 60,
-             "stages.stoping.active_stopes": 24, "stages.loading.loader_count": 10}
+             "stages.stoping.active_stopes": 24, "stages.loading.loader_count": 10,
+             "stages.development.rate_m_per_day": 45}
 
 
 def full_mine():
@@ -160,16 +161,66 @@ def test_every_secondary_input_sits_in_a_stage_group():
     assert all(any(p not in SECONDARY for p, *_ in controls) for _, _, controls in CONTROLS)
 
 
-def test_demo_adding_trucks_and_loaders_in_turn_reaches_the_mill():
+def test_demo_adding_trucks_loaders_stopes_and_tunnels_in_turn_reaches_the_mill():
     base = load_profile(PROFILE)
-    trucks, loaders = 1, 3
-    for _ in range(20):
-        r = run(apply_overrides(base, {"stages.hauling.truck_count": trucks, "stages.loading.loader_count": loaders}))
-        if r.bottleneck == "hauling":
+    trucks, loaders, stopes, tunnels = 1, 3, 10, 35
+    clicked = []
+    for _ in range(60):
+        r = run(apply_overrides(base, {"stages.hauling.truck_count": trucks, "stages.loading.loader_count": loaders,
+                                       "stages.stoping.active_stopes": stopes,
+                                       "stages.development.rate_m_per_day": tunnels}))
+        if r.bottleneck == "development":
+            tunnels += 1
+            clicked.append("tunnel")
+        elif r.bottleneck == "hauling":
             trucks += 1
+            clicked.append("truck")
         elif r.bottleneck == "stoping" and r.mucking.limited_by == "loaders":
             loaders += 1
+            clicked.append("loader")
+        elif r.bottleneck == "stoping":
+            stopes += 1
+            clicked.append("stope")
         else:
             break
-    assert (trucks, loaders) == (4, 9)
+    assert (trucks, loaders, stopes, tunnels) == (4, 9, 20, 41)
     assert r.bottleneck == "milling"
+    assert clicked[:4] == ["truck", "loader", "loader", "stope"]
+    assert "tunnel" in clicked
+
+
+def test_recommendation_always_names_a_lever_on_the_red_stage():
+    from mine_explainer.engine import LEVERS, lever_stage, recommend
+    from mine_explainer.validate import get_param
+    p = load_profile(PROFILE)
+    for _ in range(40):
+        r = run(p)
+        if r.bottleneck == "milling":
+            break
+        rec = recommend(p)
+        if rec is None:
+            break
+        # Off the red stage only when nothing on it pays, like two stages nearly tied.
+        on_red = [x for x in rank_levers(p) if lever_stage(x.path) == r.bottleneck]
+        assert lever_stage(rec.path) == r.bottleneck or all(x.net_per_year <= 1 for x in on_red), (r.bottleneck, rec.label)
+        lever = next(lv for lv in LEVERS if lv.path == rec.path)
+        p = apply_overrides(p, {rec.path: lever.change(get_param(p, rec.path).value)})
+    assert run(p).ore_milled_t > run(load_profile(PROFILE)).ore_milled_t * 2
+
+
+def test_loaders_count_as_a_stoping_lever_and_shift_change_as_every_stage():
+    from mine_explainer.engine import lever_stage
+    assert lever_stage("stages.loading.loader_count") == "stoping"
+    assert lever_stage("stages.hauling.truck_count") == "hauling"
+    assert lever_stage("time.shift_change_hours") == ""
+
+
+def test_stopes_working_depends_on_the_ore_moved_not_how_many_stopes_are_planned():
+    base = load_profile(PROFILE)
+    working = []
+    for n in (8, 15, 20):
+        r = run(apply_overrides(base, {"stages.stoping.active_stopes": n, "stages.hauling.truck_count": 1}))
+        assert r.bottleneck == "hauling"
+        working.append(r.mucking.stopes_working)
+    assert max(working) - min(working) < 1e-6
+    assert working[0] < 8

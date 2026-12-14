@@ -11,9 +11,10 @@ from mine_explainer.validate import apply_overrides
 PROFILE = Path(__file__).parent.parent / "profiles" / "underground_gold.yaml"
 
 
-# The demo baseline starts at one truck. These tests check how a fully equipped mine behaves.
+# The demo baseline starts at one truck and slow tunnels. These tests check how a fully equipped mine behaves.
 FULL_MINE = {"stages.hauling.truck_count": 10, "stages.hauling.cycle_min": 60,
-             "stages.stoping.active_stopes": 24, "stages.loading.loader_count": 10}
+             "stages.stoping.active_stopes": 24, "stages.loading.loader_count": 10,
+             "stages.development.rate_m_per_day": 45}
 
 
 def full_mine():
@@ -88,7 +89,7 @@ def test_every_block_can_be_clicked_and_inspected(profile):
     assert all(f'data-b="{i}"' in html for i in range(len(blocks)))
     assert [b[5] for b in data["blocks"]] == [round(b.start, 3) for b in blocks]
     assert sum(d for _, d in data["phases"]) == pytest.approx(data["cycle"])
-    for control in ('id="sv-pp"', 'id="sv-range"', 'data-s="2"', 'id="cu-ld"'):
+    for control in ('id="sv-pp"', 'id="sv-bar"', 'id="sv-back"', 'id="sv-next"', 'data-s="2"', 'id="cu-ld"'):
         assert control in html
 
 
@@ -138,7 +139,8 @@ def test_stope_slider_goes_down_to_one(profile):
 def test_stope_view_says_how_many_stopes_the_grid_holds_and_how_many_are_worked(profile):
     from mine_explainer.stope_view import stope_view
     html, data = stope_view(profile, run(profile))
-    assert f"{data['planned']} in this section of the ore body" in html
+    assert f"{data['planned']} stopes in this part of the ore body" in html
+    assert 'id="sv-live"' in html
     assert data["planned"] > data["active"]
 
 
@@ -155,6 +157,19 @@ def test_one_loader_is_only_ever_at_one_stope(profile):
 
 def test_demo_baseline_grid_fits_the_mine_plan():
     base = load_profile(PROFILE)
-    assert (base.stages.stoping.active_stopes.value, base.stages.loading.loader_count.value) == (20, 3)
-    assert layout_for(base).cols * ROWS == 42
+    assert (base.stages.stoping.active_stopes.value, base.stages.loading.loader_count.value) == (10, 3)
+    assert layout_for(base).cols * ROWS == 24
     assert layout_for(apply_overrides(base, {"stages.stoping.active_stopes": 6})).cols * ROWS == 12
+
+
+def test_stope_pace_names_loaders_when_they_are_the_limit():
+    from mine_explainer.stope_view import stope_view
+    base = load_profile(PROFILE)
+    html, _ = stope_view(base, run(base))
+    assert "The mine plan allows up to 10 stopes to be mined at once" in html
+    tight = apply_overrides(base, {"stages.stoping.active_stopes": 3})
+    html, _ = stope_view(tight, run(tight))
+    assert "Set by <b>the stopes themselves</b>" in html
+    short = apply_overrides(base, {"stages.stoping.active_stopes": 18, "stages.hauling.truck_count": 9})
+    html, _ = stope_view(short, run(short))
+    assert "Set by <b>loaders</b>" in html

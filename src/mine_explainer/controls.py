@@ -6,7 +6,7 @@ CONTROLS = [
     ]),
     ("Stoping and mucking", ["stoping"], [
         ("stages.loading.loader_count", "Loaders (they muck the stopes)", "int", 1),
-        ("stages.stoping.active_stopes", "Stopes in the mine plan", "int", 1),
+        ("stages.stoping.active_stopes", "Stopes mined at once", "int", 1),
         ("stages.stoping.stope_tonnes", "Ore per stope (t)", "int", 1000),
         ("stages.stoping.cure_days", "Paste cure time (days)", "int", 1),
         ("stages.stoping.dilution", "Waste rock mixed in", "pct", 1),
@@ -39,7 +39,6 @@ CONTROLS = [
 # Sliders that sit in a folded "More inputs" section of their group: usually set by the mine
 # plan or the equipment, rather than the first thing a manager would change.
 SECONDARY = {
-    "stages.stoping.active_stopes",
     "stages.stoping.stope_tonnes",
     "stages.stoping.cure_days",
     "stages.stoping.dilution",

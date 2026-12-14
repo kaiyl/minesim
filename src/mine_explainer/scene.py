@@ -48,7 +48,7 @@ def _stope(y1: float, y2: float, half: int) -> str:
 WAITING_ON = {"development": "new tunnels", "hauling": "trucks", "hoisting": "the hoist", "milling": "the mill"}
 
 
-def _stoping_area(active: int, busy: float, bottleneck: str = "") -> str:
+def _stoping_area(active: int, busy: float, bottleneck: str = "", loaders_short: bool = False) -> str:
     rows = [(330, 400), (420, 490), (510, 580)]
     out = []
     for y1, y2 in rows:
@@ -58,6 +58,9 @@ def _stoping_area(active: int, busy: float, bottleneck: str = "") -> str:
     label, w = f"{busy:.0f} of {active} stopes working", 170
     if bottleneck in WAITING_ON and active - round(busy) > 0:
         label, w = f"{busy:.0f} working, {active - round(busy)} waiting on {WAITING_ON[bottleneck]}", 230
+    elif bottleneck == "stoping" and loaders_short:
+        # Too few loaders keep every stope open longer, since its broken ore sits until a loader gets to it.
+        label, w = f"{active} stopes open, ore waiting on loaders", 245
     out.append(f"""
     <g>
       <rect x="{695 - w / 2:.0f}" y="341" width="{w}" height="28" rx="8" fill="#fff" stroke="#c9b98a" filter="url(#shadow)"/>
@@ -373,18 +376,28 @@ def _loading_point(y: int, T: float, begin: float, pass_s: float, trip_s: float,
   </g>"""
 
 
-def _spare_trucks(idle: int, loaders_short: bool) -> str:
+# Why the spare trucks sit idle, named after whichever stage is holding the mine back.
+SPARE_WHY = {
+    "development": "There aren't enough stopes ready to mine",
+    "stoping": "The stopes can't break ore any faster",
+    "hoisting": "The shaft is already lifting all it can",
+    "milling": "The mill is full, so more ore would only wait",
+}
+
+
+def _spare_trucks(idle: int, loaders_short: bool, bottleneck: str) -> str:
     # Trucks the mine doesn't need right now sit in line here, so the queue is the spare hauling capacity.
     if not idle:
         return ""
     shown = min(idle, 5)
     parts = [f'<g class="truck-parked">{_truck_parked(437 - 33 * i)}</g>' for i in range(shown)]
     more = f" (+{idle - shown} more)" if idle > shown else ""
-    why = "loaders can't fill them any faster" if loaders_short else "the rest of the mine can't take more ore"
+    why = "Loaders can't fill them any faster" if loaders_short else SPARE_WHY.get(bottleneck, "The rest of the mine can't take more ore")
+    noun = "truck" if idle == 1 else "trucks"
     # Starts right of the dashed tunnel down to the development heading, haloed so it reads over the stopes.
     parts.append(f'<text x="352" y="526" class="phase" style="text-anchor:start;paint-order:stroke;'
                  f'stroke:#eef1f4;stroke-width:4px;stroke-linejoin:round">'
-                 f'{idle} spare trucks parked{more}. Nothing to haul: {why}</text>')
+                 f'{idle} spare {noun} parked{more}. {why}</text>')
     return f'<g class="stage" data-stage="hauling">{"".join(parts)}</g>'
 
 
@@ -616,13 +629,17 @@ PAGE = Template("""
   .sv-note a[data-ph]:hover { text-decoration: underline; }
   #sv-mark { position: absolute; top: -3px; width: 3px; height: 18px; background: #1b2a3a; border-radius: 2px;
              display: none; }
-  .sv-play { position: absolute; left: 3.3%; top: 88.5%; max-width: 66%; display: flex; flex-wrap: wrap;
-             align-items: center; gap: 8px; font-size: 12px; color: #4a5866; }
-  .sv-play button { border: 1px solid #c3cbd4; background: #fff; border-radius: 7px; padding: 4px 9px;
-                    font-size: 12px; cursor: pointer; color: #1b2a3a; }
-  .sv-play #sv-pp { min-width: 74px; font-weight: 600; }
-  .sv-play input { width: 140px; accent-color: #2f80ed; }
-  .sv-play #sv-day { min-width: 54px; color: #1b2a3a; font-variant-numeric: tabular-nums; }
+  .sv-clock { top: auto; bottom: 0.8%; left: 3.3%; width: 63%; max-width: none; padding: 3px 10px; }
+  .sv-crow { display: flex; align-items: center; gap: 14px; }
+  .sv-crow .daybtns { margin-top: 2px; flex-shrink: 0; }
+  .sv-crow .daybtns button { white-space: nowrap; }
+  .sv-crow .poured { margin: 2px 0 0; padding: 0; border: 0; flex: 1; min-width: 0; text-align: right;
+                     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #sv-day { white-space: nowrap; min-width: 200px; }
+  .sv-barwrap { flex: 1; }
+  .sv-barwrap .dayleg { width: auto; }
+  .sv-daybar { width: auto; margin: 5px 0 2px; background: #dde3ea; }
+  .sv-daybar .sv-tick { width: 2px; background: #c9a94f; }
   .sv-speeds { display: inline-flex; gap: 2px; }
   .sv-speeds button.on { background: #2f80ed; border-color: #2f80ed; color: #fff; }
 </style>
@@ -969,18 +986,22 @@ PAGE = Template("""
         if (best >= 0) sv.sel = best;
       }
     }
-    let active = 0, ore = 0, mucking = 0, fired = 0;
+    let active = 0, done = 0, ore = 0, fired = 0;
     SV.blocks.forEach(b => {
       if (roundDays(b).some(r => day >= r && day < r + 1)) fired++;
       if (day >= b[5] && day < b[5] + SV.cycle) active++;
+      if (day >= b[5] + SV.cycle) done++;
       ore += SV.tonnes * Math.min(Math.max((day - b[5] - SV.muckStart) / SV.muckDays, 0), 1);
-      if (day >= b[5] + SV.muckStart && day < b[5] + SV.muckStart + SV.muckDays) mucking++;
     });
-    byId("sv-day").textContent = "Day " + Math.floor(day);
-    byId("sv-range").value = day;
-    byId("sv-stats").innerHTML = "<b>" + active + "</b> of " + SV.active + " stopes busy (" + SV.planned + " in this section) &#183; <b>" +
-      Math.round(ore / 1000).toLocaleString() + "k t</b> mucked<br><b>" + mucking + "</b> with broken ore, <b>" + Math.min(mucking, SV.crews) +
-      "</b> being mucked right now<br>&#128165; Today's blasts: <b>" + (fired ? fired + " stope" + (fired > 1 ? "s" : "") : "tunnel faces only") + "</b>";
+    byId("sv-day").innerHTML = "&#128197; <b>Day " + Math.floor(day) + "</b> &#183; " + active + " stope" + (active === 1 ? "" : "s") + " in progress";
+    byId("sv-mark2").style.left = (day / SV.total * 100).toFixed(2) + "%";
+    // The plan's limit only shows when another stage keeps the mine from using all of it.
+    const b = s => '<tspan style="font-weight:700">' + s + "</tspan>";
+    const allowed = active < SV.active ? " (the plan allows " + SV.active + ")" : "";
+    byId("sv-live").innerHTML = "You're mining " + b(active) + " stope" + (active === 1 ? "" : "s") + " at a time" + allowed + ". " +
+      b(done) + " done, " + b(active) + " in progress, " + b(SV.blocks.length - done - active) + " waiting their turn.";
+    byId("sv-stats").innerHTML = "&#9935;&#65039; <b>" + Math.round(ore / 1000).toLocaleString() + "k t</b> mucked &#183; &#128165; " +
+      (fired ? "<b>" + fired + " stope" + (fired > 1 ? "s" : "") + "</b> blasted today" : "Tunnel faces only today");
     drawStope(day);
   }
 
@@ -995,14 +1016,20 @@ PAGE = Template("""
   }
   if (SV.blocks.length) {
     const pp = byId("sv-pp");
-    const setPlaying = on => { sv.playing = on; pp.innerHTML = on ? "&#10074;&#10074; Pause" : "&#9654; Play"; };
+    const setPlaying = on => { sv.playing = on; pp.innerHTML = on ? "&#10074;&#10074;" : "&#9654;"; };
     pp.onclick = () => setPlaying(!sv.playing);
-    byId("sv-restart").onclick = () => {
-      sv.day = 0; sv.follow = true;
-      sv.sel = SV.blocks.reduce((best, b, i) => b[5] < SV.blocks[best][5] ? i : best, 0);
-      setPlaying(true);
+    // Back and Next step between stope starts, the way the Whole mine clock steps between stops.
+    const svStarts = [...new Set(SV.blocks.map(b => b[5]))].sort((a, b) => a - b);
+    const jump = d => { sv.day = Math.min(d, SV.total - 0.01); sv.follow = true; setPlaying(false); };
+    byId("sv-next").onclick = () => jump(svStarts.find(x => x > sv.day + 0.01) ?? svStarts[0]);
+    byId("sv-back").onclick = () => {
+      const before = svStarts.filter(x => x < sv.day - 0.01);
+      jump(before.length ? before[before.length - 1] : svStarts[svStarts.length - 1]);
     };
-    byId("sv-range").oninput = e => { setPlaying(false); sv.day = +e.target.value; };
+    byId("sv-bar").onclick = e => {
+      const r = e.currentTarget.getBoundingClientRect();
+      jump(Math.min(Math.max((e.clientX - r.left) / r.width, 0), 0.999) * SV.total);
+    };
     document.querySelectorAll(".sv-speeds button").forEach(btn => btn.onclick = () => {
       sv.speed = +btn.dataset.s;
       document.querySelectorAll(".sv-speeds button").forEach(x => x.classList.toggle("on", x === btn));
@@ -1023,7 +1050,8 @@ PAGE = Template("""
   }
 
   // Moving a slider reloads this frame. Save where everything was so the day and the trucks carry on.
-  const KEY = "mine-explainer-scene";
+  // Reset to baseline bumps the number on the key, so the saved day is left behind and the scene starts fresh.
+  const KEY = "mine-explainer-scene-$reset";
   try {
     const saved = JSON.parse(sessionStorage.getItem(KEY) || "null");
     if (saved) {
@@ -1082,6 +1110,8 @@ BACKLOG = {
 def _notes(profile: MineProfile, r: Results, down: int) -> dict:
     """Pop-up notifications, each placed where it happens in the drawing (1200 x 640 units)."""
     x, y, text = BACKLOG[r.bottleneck]
+    if r.bottleneck == "stoping" and r.mucking.limited_by == "loaders":
+        text = "&#128165; Blasted ore waiting for loaders"
     cycle = [{"x": x, "y": y, "text": text}]
     if down > 0:
         cycle.append({"x": 135, "y": 425, "text": f"&#128295; {down} truck{'s' if down > 1 else ''} in for repair"})
@@ -1109,7 +1139,7 @@ def _tips(profile: MineProfile, r: Results, down: int) -> list[list[str]]:
                                 f"moment ({s.hauling.availability.value:.0%} uptime)."],
         ["[data-stage=stoping]", f"Loader filling a truck, {s.loading.bucket_rated_t.value:.0f} t per bucket. "
                                  f"{s.loading.loader_count.value:.0f} loaders share all the stopes."],
-        ["#g-stoping", f"Stopes: {s.stoping.active_stopes.value * busy['stoping']:.0f} of "
+        ["#g-stoping", f"Stopes: {r.mucking.stopes_working:.0f} of "
                        f"{s.stoping.active_stopes.value:.0f} working, {s.stoping.stope_tonnes.value:,.0f} t of ore each."],
         ["#g-development", f"Development: driving {r.development_required_m:.0f} m of tunnel a day, as much as "
                            f"the ore being mined needs. Crews could do {s.development.rate_m_per_day.value:.0f}. "
@@ -1135,7 +1165,7 @@ def spare(res, through: float) -> str:
     return "at the limit" if extra < 0.005 else f"{extra:.0%} spare"
 
 
-def stage_status(key: str, res, profile: MineProfile, short: bool = False) -> str:
+def stage_status(key: str, res, profile: MineProfile, short: bool = False, working: float = 0.0) -> str:
     """How a stage is doing, in the words someone at the mine would use."""
     if key == "development":
         if res.utilization <= 0:
@@ -1143,8 +1173,8 @@ def stage_status(key: str, res, profile: MineProfile, short: bool = False) -> st
         return "at the limit" if res.utilization >= 0.999 else f"{1 / res.utilization - 1:.0%} ahead"
     if key == "stoping":
         active = profile.stages.stoping.active_stopes.value
-        working = f"{active * res.utilization:.0f} of {active:.0f} stopes"
-        return working if short else working + " working"
+        count = f"{working:.0f} of {active:.0f} stopes"
+        return count if short else count + " working"
     return f"{res.utilization:.0%} busy"
 
 
@@ -1179,7 +1209,7 @@ def _t(x: float) -> str:
     return f"{round(x, -2):,.0f} t/day"
 
 
-def scene_html(profile: MineProfile, r: Results) -> str:
+def scene_html(profile: MineProfile, r: Results, reset: int = 0) -> str:
     s = profile.stages
     by_key = {st.key: st for st in r.stages}
     m = r.mucking
@@ -1204,7 +1234,7 @@ def scene_html(profile: MineProfile, r: Results) -> str:
             rows = [("Opens ore for", _t(res.capacity_t)), ("Mine is using", _t(res.load_t)),
                     ("Tunnel driven", f"{r.development_required_m:.0f} of {s.development.rate_m_per_day.value:.0f} m/day")]
         elif key == "stoping":
-            rows = [("Stopes working", f"{s.stoping.active_stopes.value * res.utilization:.0f} of "
+            rows = [("Stopes working", f"{m.stopes_working:.0f} of "
                                        f"{s.stoping.active_stopes.value:.0f}"),
                     ("Loaders free for ore", f"{m.on_ore:.1f} of {m.loaders:.0f}")]
         elif key == "hauling":
@@ -1215,7 +1245,7 @@ def scene_html(profile: MineProfile, r: Results) -> str:
             rows = [flow, ("Hoist", f"{s.hoisting.rated_tph.value:.0f} t/h, {s.hoisting.availability.value:.0%} uptime")]
         else:
             rows = [flow]
-        util, tag = round(res.utilization * 100), stage_status(key, res, profile).upper()
+        util, tag = round(res.utilization * 100), stage_status(key, res, profile, working=m.stopes_working).upper()
         fx = "".join(_fx(f) for f in card_fx[key])
         stages[key] = {
             "label": stage.label, "explain": explain.get(key, EXPLAIN[key]), "rows": rows, "util": util, "tag": tag,
@@ -1261,11 +1291,12 @@ def scene_html(profile: MineProfile, r: Results) -> str:
     if not plan:
         loading.append(f'<g class="stage" data-stage="stoping" transform="translate({POINT_X},500)">'
                        f'{_loader_shape()}</g>')
-    loading.append(_spare_trucks(available - moving, loaders_short))
+    loading.append(_spare_trucks(available - moving, loaders_short, r.bottleneck))
     svg = SVG.substitute(
         trucks=_trucks(plan, haul_s, s.hauling.payload_fill.value),
         stopes=_stoping_area(int(s.stoping.active_stopes.value),
-                             s.stoping.active_stopes.value * by_key["stoping"].utilization, r.bottleneck),
+                             r.mucking.stopes_working, r.bottleneck,
+                             r.mucking.limited_by == "loaders"),
         bx=bx, by=by, hoist_dur=speed("hoisting", 6.0), mill_dur=speed("milling", 2.5),
         extras=_bubble(1138, 112, "gold", f"{r.oz_recovered_per_day:,.0f} oz today", 0.15, 0.55, 8.0), 
         loading="".join(loading),
@@ -1274,7 +1305,7 @@ def scene_html(profile: MineProfile, r: Results) -> str:
     stope_html, stope_data = stope_view(profile, r)
     bs = dev_blast_start(profile)
     return PAGE.substitute(
-        svg=svg, development=_development(bs) + _stope_blasts(bs), pills="\n".join(pills), stopeview=stope_html,
+        reset=reset, svg=svg, development=_development(bs) + _stope_blasts(bs), pills="\n".join(pills), stopeview=stope_html,
         stopetag='<span class="tabtag"></span>' if r.bottleneck == "stoping" else "", stopedata=json.dumps(stope_data),
         data=json.dumps({"stages": stages, "bottleneck": r.bottleneck, "day": _day(profile),
                          "tips": _tips(profile, r, down), "devSeconds": DEV_SECONDS,

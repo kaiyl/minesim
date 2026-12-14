@@ -63,9 +63,10 @@ stages:
     - shift reports
     - SAP PM
     rate_m_per_day:
-      value: 45
+      value: 35
       unit: m/day
-      source: Set to cover production with some margin at 8 m per 1,000 t
+      source: 'Demo baseline: enough to cover early production at 8 m per 1,000 t, but tunnels fall behind once
+        trucks, loaders and stopes are added, so development takes a turn as the bottleneck before the mill'
       confidence: medium
       range:
       - 15
@@ -106,10 +107,10 @@ stages:
     - cavity scans
     - shift reports
     active_stopes:
-      value: 20
+      value: 10
       unit: stopes
-      source: 'Demo baseline: enough stopes that adding trucks and loaders in turn reaches the mill. Peer mine NI 43-101 reports
-        suggest about 1,000 t/d per stope while mucking, so 20 to 25 stopes at full production'
+      source: 'Demo baseline: few enough that trucks, loaders and stopes each take a turn as the bottleneck on the way to the mill.
+        Peer mine NI 43-101 reports suggest about 1,000 t/d per stope while mucking, so 20 to 25 stopes at full production'
       confidence: medium
       range:
       - 1

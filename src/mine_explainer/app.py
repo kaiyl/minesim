@@ -6,7 +6,7 @@ import streamlit as st
 
 from mine_explainer.context import load_profile
 from mine_explainer.controls import CONTROLS, HELP, LEVER_PATHS, SECONDARY
-from mine_explainer.engine import change_cost, rank_levers, run
+from mine_explainer.engine import change_cost, lever_stage, rank_levers, recommend, run
 from mine_explainer.formulas import Term, fmt, formulas
 from mine_explainer.numbers import explain
 from mine_explainer.scene import ORDER, scene_html, spare
@@ -86,6 +86,14 @@ def _reset():
     for _, _, controls in CONTROLS:
         for path, *_ in controls:
             st.session_state.pop(path, None)
+    for key in [k for k in st.session_state if k == "hours_hauling" or str(k).startswith("assume_")]:
+        st.session_state.pop(key)
+    # Folds, the mine view's clock and gold counter are keyed on this, so bumping it starts them fresh.
+    st.session_state["reset_n"] = st.session_state.get("reset_n", 0) + 1
+
+
+def _rn() -> int:
+    return st.session_state.get("reset_n", 0)
 
 
 LABELS = {path: label for _, _, controls in CONTROLS for path, label, *_ in controls}
@@ -166,7 +174,7 @@ def sidebar(profile):
                 for path, label, kind, step in main:
                     slider(path, label, kind, step)
                 if more:
-                    with st.expander("More inputs"):
+                    with st.expander("More inputs", key=f"more_{title.split()[0].lower()}_{_rn()}"):
                         for path, label, kind, step in more:
                             slider(path, label, kind, step)
     return _current_overrides(profile)
@@ -281,7 +289,7 @@ def math_section(profile, r):
     all_f = formulas(profile, r)
     for key, title, sections in MATH_GROUPS:
         hot = key == r.bottleneck
-        with st.expander(f"🔴 {title} (bottleneck)" if hot else title, expanded=hot):
+        with st.expander(f"🔴 {title} (bottleneck)" if hot else title, expanded=hot, key=f"math_{key}_{_rn()}"):
             stage = getattr(profile.stages, key, None)
             if stage is not None:
                 st.caption(f"Owner: {stage.owner} · Measured on: {stage.owner_kpi} · "
@@ -356,7 +364,7 @@ def main():
     k[3].metric("Bottleneck", r.bottleneck.title(), border=True, help=tip["bottleneck"],
                 delta=f"was {b.bottleneck.title()}" if moved else None, delta_color="off")
 
-    with st.expander("How these four numbers are worked out"):
+    with st.expander("How these four numbers are worked out", key=f"how_{_rn()}"):
         cols = st.columns(4)
         for col, (key, title) in zip(cols, [("gold", "Gold per year"), ("cost", "Cost per ounce"),
                                              ("margin", "Margin per year"), ("bottleneck", "Bottleneck")]):
@@ -368,12 +376,21 @@ def main():
                    "lever costs in The math › Money. Big changes would also need capital, ventilation, power and "
                    "permits that this model leaves out.")
     with st.container(border=True, key="advisor"):
-        best = next((x for x in rank_levers(profile) if x.net_per_year > 1), None)
-        st.markdown(f"💡 **Recommendation:** {best.label} (+{money(best.net_per_year)}/yr)" if best
-                    else "💡 **Recommendation:** Nothing on the list pays for itself right now.")
+        best = recommend(profile)
+        if best is None:
+            st.markdown("💡 **Recommendation:** Nothing on the list pays for itself right now.")
+        elif lever_stage(best.path) == r.bottleneck:
+            st.markdown(f"💡 **Recommendation:** {best.label} (+{money(best.net_per_year)}/yr)")
+        else:
+            # Two stages can be nearly tied, so fixing the red one alone barely helps. Say so, rather than
+            # point at another stage with no reason given.
+            red, behind = r.stages[0].label, r.stages[1].label
+            st.markdown(f"💡 **Recommendation:** Nothing on {red} pays on its own right now, because "
+                        f"{behind} is right behind it. Best elsewhere: {best.label} "
+                        f"(+{money(best.net_per_year)}/yr)")
     st.caption("Ore goes from the stopes, up the ramp by truck, up the shaft and into the mill. The red stage "
                "limits the whole mine. Change its levers in the sidebar and watch the red move.")
-    st.iframe(scene_html(profile, r), height=660)
+    st.iframe(scene_html(profile, r, reset=_rn()), height=660)
 
     st.subheader("What to fix first")
     st.caption(f"One more tonne through the bottleneck is worth about {money(r.margin_per_extra_t)}, "

@@ -38,6 +38,7 @@ class Mucking:
     days: float
     cycle_days: float
     limited_by: str
+    stopes_working: float
 
 
 @dataclass(frozen=True)
@@ -229,6 +230,10 @@ def run(profile: MineProfile) -> Results:
         days=muck_days,
         cycle_days=other_days + muck_days,
         limited_by=limited_by,
+        # Each stope gives up its ore once per cycle, so the ore the mine actually uses sets how many
+        # stopes it keeps busy. The rest wait on whatever stage is holding the mine back.
+        stopes_working=(min(st.active_stopes.value, ore_milled * (other_days + muck_days) / stope_t)
+                        if stope_t else 0.0),
     )
 
     return Results(
@@ -288,3 +293,21 @@ def rank_levers(profile: MineProfile, levers: list[Lever] = LEVERS) -> list[Leve
     # Rank by what's left after paying for the change, so cheap fixes can beat big ones.
     ranked.sort(key=lambda x: x.net_per_year, reverse=True)
     return ranked
+
+
+# Loaders muck the stopes, so they count as a stoping lever.
+LEVER_STAGE = {"loading": "stoping"}
+
+
+def lever_stage(path: str) -> str:
+    """The stage a lever works on, or "" for ones that touch every stage (like shift change)."""
+    parts = path.split(".")
+    return LEVER_STAGE.get(parts[1], parts[1]) if parts[0] == "stages" else ""
+
+
+def recommend(profile: MineProfile) -> LeverResult | None:
+    """The best paying lever on the red stage, so the advice always matches what the mine shows.
+    Falls back to the best paying lever anywhere when nothing on the red stage pays."""
+    bottleneck = run(profile).bottleneck
+    paying = [x for x in rank_levers(profile) if x.net_per_year > 1]
+    return next((x for x in paying if lever_stage(x.path) == bottleneck), paying[0] if paying else None)

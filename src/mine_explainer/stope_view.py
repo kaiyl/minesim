@@ -325,9 +325,10 @@ def _svg(profile: MineProfile, ph, lay: Layout, blocks, waits, total: float, loo
     </filter>
   </defs>
   <rect width="1200" height="640" fill="#eef1f4"/>
-  <text x="40" y="66" style="font-size:15px;font-weight:700;fill:#1b2a3a">Long section: looking at the ore body face-on</text>
-  <text x="40" y="85" style="font-size:11.5px;fill:#6b7785">Each block is one stope: <tspan style="font-weight:700;fill:#1b2a3a">{planned} in this section of the ore body</tspan>. The mine plan sets how many are worked at once (<tspan style="font-weight:700;fill:#1b2a3a">{active:.0f}</tspan>).</text>
-  <text x="40" y="102" style="font-size:11.5px;fill:#6b7785">P is mined first, S waits for both neighbours. &#128165; Stopes fire in rounds at the central blast. <tspan style="font-weight:700;fill:#2f80ed">Click any block to look inside it.</tspan></text>
+  <text x="40" y="58" style="font-size:15px;font-weight:700;fill:#1b2a3a">Long section: looking at the ore body face-on</text>
+  <!-- Filled in live as the days run, so the counts always match the blocks. -->
+  <text id="sv-live" x="40" y="78" style="font-size:13px;fill:#1b2a3a">The mine plan allows up to {active:.0f} stopes to be mined at once.</text>
+  <text x="40" y="96" style="font-size:11.5px;fill:#6b7785">Each block is one stope, <tspan style="font-weight:700;fill:#1b2a3a">{planned} stopes in this part of the ore body</tspan>. P is mined first, S waits for both neighbours. <tspan style="font-weight:700;fill:#2f80ed">Click a block to look inside.</tspan></text>
   {drives}
   {cells}
   <rect id="sv-nb0" fill="none" stroke="#f5a524" stroke-width="3" stroke-dasharray="6 3" rx="3" display="none"/>
@@ -437,9 +438,9 @@ def _sliders(profile: MineProfile, base: Results, cycle: float) -> str:
                if m.days > m.min_days + 0.5 else f"enough for the fastest {m.min_days:.0f}-day muck.")
     return f"""
   <div class="sv-sub">Your sliders here</div>
-  <div class="sv-note"><b>Stopes in the mine plan ({n:.0f}):</b> busy blocks at once. Each lives {cycle:.0f} days, so one can start every {cycle / n:.1f} days.</div>
+  <div class="sv-note"><b>Stopes mined at once ({n:.0f}):</b> the most that can be busy at the same time. Each lives {cycle:.0f} days, so one can start every {cycle / n:.1f} days.</div>
   <div class="sv-note"><b>Loaders ({m.loaders:.0f}):</b> {loaders}</div>
-  <div class="sv-note"><b>More inputs:</b> stopes in the mine plan, ore per stope, paste cure time, waste rock mixed in.</div>"""
+  <div class="sv-note"><b>More inputs:</b> ore per stope, paste cure time, waste rock mixed in.</div>"""
 
 
 def _status(base: Results) -> str:
@@ -450,20 +451,29 @@ def _status(base: Results) -> str:
 
 
 def _who(base: Results) -> str:
-    return {"stoping": "the stopes themselves", "development": "development"}.get(base.bottleneck, base.bottleneck)
+    if base.bottleneck == "stoping":
+        return "loaders" if base.mucking.limited_by == "loaders" else "the stopes themselves"
+    return {"development": "development"}.get(base.bottleneck, base.bottleneck)
 
 
-def _playbar(total: float) -> str:
+def _playbar(total: float, starts: list[float]) -> str:
+    # Same card and buttons as the Whole mine clock, laid out wide so it fits under the grid.
     speeds = "".join(f'<button data-s="{v}"{" class=on" if v == DAYS_PER_SECOND else ""}>{n}</button>'
                      for n, v in (("Slow", 2), ("Normal", DAYS_PER_SECOND), ("Fast", 12)))
+    ticks = "".join(f'<span class="sv-tick" style="left:{d / total * 100:.2f}%"></span>' for d in starts)
     return f"""
-<div class="sv-play">
-  <button id="sv-restart" title="Back to day 0">&#9198; Restart</button>
-  <button id="sv-pp">&#10074;&#10074; Pause</button>
-  <input type="range" id="sv-range" min="0" max="{total:.1f}" step="0.1" value="0">
-  <b id="sv-day">Day 0</b>
-  <span class="sv-speeds">{speeds}</span>
-  <span id="sv-stats"></span>
+<div class="clock sv-clock" id="sv-clock" title="Each tick on the bar is a stope starting.">
+  <div class="sv-crow">
+    <span id="sv-day">&#128197; <b>Day 0</b></span>
+    <div class="sv-barwrap">
+      <div class="daybar sv-daybar" id="sv-bar">{ticks}<i id="sv-mark2"></i></div>
+      <div class="dayleg"><span>Day 0</span><span>Day {total / 2:.0f}</span><span>Day {total:.0f}</span></div>
+    </div>
+  </div>
+  <div class="sv-crow">
+    <div class="daybtns"><button id="sv-pp">&#10074;&#10074;</button><button id="sv-back" title="Previous stope start">&#8249; Back</button><button id="sv-next" title="Next stope start">Next &#8250;</button><span class="sp sv-speeds">{speeds}</span></div>
+    <div class="poured" id="sv-stats"></div>
+  </div>
 </div>"""
 
 
@@ -483,7 +493,7 @@ def stope_view(profile: MineProfile, base: Results) -> tuple[str, dict]:
     m = base.mucking
     crews = max(1, math.ceil(m.loaders - m.on_development - 1e-9))
     turns = loader_turns(blocks, ph, crews)
-    html = (_svg(profile, ph, lay, blocks, waits, total, loop, turns) + _playbar(total) + _panel(profile, base, p))
+    html = (_svg(profile, ph, lay, blocks, waits, total, loop, turns) + _playbar(total, sorted(b.start for b in blocks)) + _panel(profile, base, p))
     data = {
         # row, col, x, y, width, start day, day its tunnel arrives, primary, blast rounds
         "blocks": [[b.row, b.col, round(lay.x(b.col), 1), ROW_Y[b.row], round(lay.cell_w, 1),

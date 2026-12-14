@@ -11,9 +11,10 @@ from mine_explainer.validate import apply_overrides
 PROFILE = Path(__file__).parent.parent / "profiles" / "underground_gold.yaml"
 
 
-# The demo baseline starts at one truck. These tests check how a fully equipped mine behaves.
+# The demo baseline starts at one truck and slow tunnels. These tests check how a fully equipped mine behaves.
 FULL_MINE = {"stages.hauling.truck_count": 10, "stages.hauling.cycle_min": 60,
-             "stages.stoping.active_stopes": 24, "stages.loading.loader_count": 10}
+             "stages.stoping.active_stopes": 24, "stages.loading.loader_count": 10,
+             "stages.development.rate_m_per_day": 45}
 
 
 def full_mine():
@@ -55,7 +56,7 @@ def test_loader_waits_when_trucks_are_the_limit_and_trucks_queue_when_loaders_ar
     assert "Loader fills the remuck bay" in scene_html(profile, run(profile))
     short = apply_overrides(profile, {"stages.loading.loader_count": 3})
     html = scene_html(short, run(short))
-    assert "loaders can't fill them any faster" in html
+    assert "Loaders can't fill them any faster" in html
     assert "Loader fills the remuck bay" not in html
 
 
@@ -152,3 +153,25 @@ def test_huge_spare_room_reads_as_words_not_a_silly_percent():
     r = run(load_profile(PROFILE))
     by = {x.key: x for x in r.stages}
     assert spare(by["hoisting"], r.ore_milled_t) == "lots of spare room"
+
+
+def test_spare_trucks_name_the_stage_holding_the_mine_back():
+    profile = full_mine()
+    extra = apply_overrides(profile, {"stages.hauling.truck_count": profile.stages.hauling.truck_count.value + 3})
+    r = run(extra)
+    assert r.bottleneck == "milling"
+    html = scene_html(extra, r)
+    assert "The mill is full, so more ore would only wait" in html
+    assert "Nothing to haul" not in html
+
+
+def test_short_loaders_show_ore_waiting_for_loaders_not_the_other_way_round():
+    p = apply_overrides(load_profile(PROFILE), {"stages.stoping.active_stopes": 18,
+                                                "stages.hauling.truck_count": 9,
+                                                "stages.loading.loader_count": 3})
+    r = run(p)
+    assert r.bottleneck == "stoping" and r.mucking.limited_by == "loaders"
+    html = scene_html(p, r)
+    assert "Blasted ore waiting for loaders" in html
+    assert "Loaders waiting for blasted ore" not in html
+    assert "18 stopes open, ore waiting on loaders" in html
