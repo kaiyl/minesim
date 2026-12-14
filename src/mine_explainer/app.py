@@ -367,7 +367,7 @@ def main():
     with st.expander("How these four numbers are worked out", key=f"how_{_rn()}"):
         cols = st.columns(4)
         for col, (key, title) in zip(cols, [("gold", "Gold per year"), ("cost", "Cost per ounce"),
-                                             ("margin", "Margin per year"), ("bottleneck", "Bottleneck")]):
+                                             ("margin", "Margin per year"), ("bottleneck", "Bottleneck")], strict=True):
             col.markdown(f"**{title}**\n\n{why[key][0]}")
             col.caption(" ".join(why[key][1:]))
     if abs(extra) > 1:

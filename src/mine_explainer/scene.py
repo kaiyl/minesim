@@ -4,8 +4,8 @@ from string import Template
 
 from mine_explainer.context import MineProfile
 from mine_explainer.controls import LEVER_PATHS
-from mine_explainer.formulas import formulas
 from mine_explainer.engine import Results
+from mine_explainer.formulas import formulas
 from mine_explainer.stope_view import stope_view
 from mine_explainer.svgkit import bubble as _bubble
 from mine_explainer.svgkit import times as _times
@@ -308,7 +308,7 @@ def _loading_point(y: int, T: float, begin: float, pass_s: float, trip_s: float,
         from_bay = i < k
         w = (pass_s if from_bay else trip_s) / T
         start = BAY_X if from_bay else POINT_X
-        at = lambda f, a=t: a + f * w
+        at = lambda f, a=t, w=w: a + f * w
         xs.extend([f"{start},{y}", f"{start},{y}", f"{DUMP_X},{y}", f"{DUMP_X},{y}", f"{start},{y}"])
         kt.extend([at(0), at(0.15), at(0.45), at(0.55), at(0.85)])
         flip.extend(["1,1", "-1,1", "1,1"])
@@ -316,20 +316,24 @@ def _loading_point(y: int, T: float, begin: float, pass_s: float, trip_s: float,
         ore.append((at(0.12), at(0.5)))
         dumps.append(at(0.5))
         if from_bay:
-            bay_t.append(at(0.12)); bay.append(k - i - 1)
+            bay_t.append(at(0.12))
+            bay.append(k - i - 1)
         else:
-            point_t.append(at(0.12)); point.append(point[-1] - 1)
+            point_t.append(at(0.12))
+            point.append(point[-1] - 1)
         t += w
     for j in range(k):
         w = trip_s / T
-        at = lambda f, a=t: a + f * w
+        at = lambda f, a=t, w=w: a + f * w
         xs.extend([f"{BAY_X},{y}", f"{POINT_X},{y}", f"{POINT_X},{y}", f"{BAY_X},{y}", f"{BAY_X},{y}"])
         kt.extend([at(0), at(0.3), at(0.45), at(0.75), at(1)])
         flip.extend(["1,1", "-1,1", "1,1"])
         flip_t.extend([at(0), at(0.45), at(0.9)])
         ore.append((at(0.42), at(0.8)))
-        point_t.append(at(0.42)); point.append(point[-1] - 1)
-        bay_t.append(at(0.8)); bay.append(j + 1)
+        point_t.append(at(0.42))
+        point.append(point[-1] - 1)
+        bay_t.append(at(0.8))
+        bay.append(j + 1)
         t += w
     xs.append(f"{home},{y}")
     kt.append(1)
@@ -1206,7 +1210,8 @@ def _fx(item) -> str:
 
 
 def _t(x: float) -> str:
-    return f"{round(x, -2):,.0f} t/day"
+    # Unrounded, so the card matches the formula underneath it to the tonne.
+    return f"{x:,.0f} t/day"
 
 
 def scene_html(profile: MineProfile, r: Results, reset: int = 0) -> str:
@@ -1229,7 +1234,9 @@ def scene_html(profile: MineProfile, r: Results, reset: int = 0) -> str:
     for key in ORDER:
         stage = getattr(s, key)
         res = by_key[key]
-        flow = ("Moving / can move", f"{round(min(res.load_t, res.capacity_t), -2):,.0f} / {_t(res.capacity_t)}")
+        # In tonnes of ore, like the formulas. Hauling and hoisting also carry waste rock, which the
+        # formula takes out, so showing their total tonnes made the card and formula disagree.
+        flow = ("Ore moving / can move", f"{min(r.ore_milled_t, res.ore_limit_t):,.0f} / {_t(res.ore_limit_t)}")
         if key == "development":
             rows = [("Opens ore for", _t(res.capacity_t)), ("Mine is using", _t(res.load_t)),
                     ("Tunnel driven", f"{r.development_required_m:.0f} of {s.development.rate_m_per_day.value:.0f} m/day")]

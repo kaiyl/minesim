@@ -71,7 +71,7 @@ def test_one_truck_is_drawn_once_and_parks_at_the_loader(profile):
 def test_moving_never_reads_above_what_a_stage_can_move(profile):
     one = apply_overrides(profile, {"stages.hauling.truck_count": 1})
     html = scene_html(one, run(one))
-    for moving, can in re.findall(r'"Moving / can move", "([\d,]+) / ([\d,]+) t/day"', html):
+    for moving, can in re.findall(r'"Ore moving / can move", "([\d,]+) / ([\d,]+) t/day"', html):
         assert int(moving.replace(",", "")) <= int(can.replace(",", ""))
 
 
@@ -175,3 +175,11 @@ def test_short_loaders_show_ore_waiting_for_loaders_not_the_other_way_round():
     assert "Blasted ore waiting for loaders" in html
     assert "Loaders waiting for blasted ore" not in html
     assert "18 stopes open, ore waiting on loaders" in html
+
+
+def test_hauling_card_matches_the_formula_under_it():
+    base = load_profile(PROFILE)
+    r = run(base)
+    html = scene_html(base, r)
+    limit = f"{next(s for s in r.stages if s.key == 'hauling').ore_limit_t:,.0f}"
+    assert f'"Ore moving / can move", "{limit} / {limit} t/day"' in html

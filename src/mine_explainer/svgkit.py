@@ -45,7 +45,7 @@ def bubble(x: float, y: float, icon: str, text: str, start: float, end: float, d
 def windows(spans, dur: float) -> str:
     # Show an element during several stretches of a looping cycle. spans: sorted (start, end) fractions.
     if not spans:
-        return f'<set attributeName="opacity" to="0"/>'
+        return '<set attributeName="opacity" to="0"/>'
     pts = [(0.0, 0)]
     for a, z in spans:
         pts += [(a, 1), (z, 0)]

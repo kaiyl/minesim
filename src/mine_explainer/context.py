@@ -20,7 +20,7 @@ class Param(BaseModel):
 
 
 class Stage(BaseModel):
-    # Who owns the stage and which systems hold its data. This is the FDE layer.
+    # Who owns the stage and which systems hold its data: the people to talk to and where the numbers live.
     model_config = ConfigDict(extra="forbid")
 
     label: str

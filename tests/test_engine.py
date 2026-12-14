@@ -72,10 +72,10 @@ def test_slow_development_becomes_the_bottleneck(profile):
 
 def test_levers_are_ranked_and_hauling_wins_first(profile):
     ranked = rank_levers(profile)
-    deltas = [l.margin_delta_per_year for l in ranked]
+    deltas = [x.margin_delta_per_year for x in ranked]
     assert deltas == sorted(deltas, reverse=True)
     assert ranked[0].path.startswith("stages.hauling")
-    mill = next(l for l in ranked if l.path == "stages.milling.rated_tph")
+    mill = next(x for x in ranked if x.path == "stages.milling.rated_tph")
     assert mill.margin_delta_per_year == pytest.approx(0)
 
 

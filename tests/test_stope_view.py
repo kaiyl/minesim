@@ -1,4 +1,5 @@
 import math
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -152,7 +153,7 @@ def test_one_loader_is_only_ever_at_one_stope(profile):
     turns = loader_turns(blocks, phases(q, r.mucking.days), 1)
     spans = sorted(s for t in turns for s in t)
     assert spans
-    assert all(a[1] <= b[0] + 1e-9 for a, b in zip(spans, spans[1:]))
+    assert all(a[1] <= b[0] + 1e-9 for a, b in pairwise(spans))
 
 
 def test_demo_baseline_grid_fits_the_mine_plan():

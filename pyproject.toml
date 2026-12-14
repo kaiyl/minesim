@@ -24,3 +24,11 @@ dev = [
 
 [tool.uv.build-backend]
 module-name = "mine_explainer"
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+# Ruff's defaults plus import order and likely-bug checks. Short lambdas stay allowed.
+select = ["E4", "E7", "E9", "F", "I", "B"]
+ignore = ["E731"]

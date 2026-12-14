@@ -1,5 +1,6 @@
 import math
 from dataclasses import dataclass
+from itertools import pairwise
 
 from mine_explainer.context import MineProfile
 from mine_explainer.engine import Results
@@ -166,7 +167,7 @@ def loader_turns(blocks: list[Block], ph: list[tuple[str, float]], crews: int) -
     wins = [(b.start + ph[0][1], b.start + ph[0][1] + ph[1][1]) for b in blocks]
     edges = sorted({t for w in wins for t in w})
     turns: list[list[tuple[float, float]]] = [[] for _ in blocks]
-    for a, z in zip(edges, edges[1:]):
+    for a, z in pairwise(edges):
         waiting = sorted((i for i, (s, e) in enumerate(wins) if s <= a and e >= z), key=lambda i: wins[i][0])
         for i in waiting[:crews]:
             if turns[i] and abs(turns[i][-1][1] - a) < 1e-9:
