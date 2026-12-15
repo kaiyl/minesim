@@ -6,7 +6,7 @@
 
 A mine-management sim and teaching tool: an interactive walkthrough of a fictional underground gold mine, built for someone new to mining who needs to understand how ore becomes gold and what limits it.
 
-![The whole-mine view: ore moves from the stopes, up the ramp by truck, up the shaft and into the mill. Hauling is red because it's the bottleneck.](docs/scene.png)
+[![The whole-mine view: ore moves from the stopes, up the ramp by truck, up the shaft and into the mill. Hauling is red because it's the bottleneck.](docs/scene.png)](https://minesim.streamlit.app)
 
 You follow the ore through five stages: development, stoping, hauling, hoisting and milling. Whichever stage can handle the least ore limits the whole mine, and it shows up red. Move its sliders and the red moves to the next stage. A recommendation box names the best-paying fix on the red stage, and a counter shows the gold recovered so far today. The app tells you what each change is worth in gold and money, and shows the working behind every number.
 
