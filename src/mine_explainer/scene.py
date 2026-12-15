@@ -492,7 +492,6 @@ SVG = Template("""
     </path>
   </g>
 
-  $extras
   <g style="font-size:10.5px;fill:#4a5866">
     <rect x="520" y="618" width="16" height="8" rx="2" fill="#2f80ed"/><text x="540" y="626">Haul truck</text>
     <rect x="610" y="618" width="16" height="8" rx="2" fill="#f2b705"/><text x="630" y="626">Loader</text>
@@ -527,8 +526,12 @@ PAGE = Template("""
   .pill.on { outline: 3px solid rgba(47,128,237,0.3); }
   .card { position: absolute; right: 2%; bottom: 4%; width: 300px; background: #fff; border-radius: 12px;
           padding: 16px 18px; box-shadow: 0 8px 28px rgba(20,30,50,0.18); }
-  .card h3 { margin: 0 0 6px; font-size: 17px; color: #1b2a3a; }
+  .card h3 { margin: 0 24px 6px 0; font-size: 17px; color: #1b2a3a; }
   .card p { margin: 0 0 10px; font-size: 12.5px; line-height: 1.45; color: #4a5866; }
+  .card .x { position: absolute; top: 8px; right: 10px; border: 0; background: none; padding: 2px 6px;
+             font-size: 18px; line-height: 1; color: #9aa7b4; cursor: pointer; }
+  .card .x:hover { color: #1b2a3a; }
+  .card .mathbtn { display: block; }
   .row { display: flex; justify-content: space-between; font-size: 12.5px; color: #4a5866; margin: 3px 0; }
   .row b { color: #1b2a3a; }
   .bar { height: 6px; background: #edf1f5; border-radius: 3px; margin: 8px 0; overflow: hidden; }
@@ -673,7 +676,8 @@ PAGE = Template("""
   const ORDER = $order;
   const wrap = document.getElementById("wrap");
   const card = document.getElementById("card");
-  let idx = ORDER.indexOf(DATA.bottleneck), timer = null;
+  // The math starts folded so the card stays short. Once opened it stays open from stage to stage.
+  let idx = ORDER.indexOf(DATA.bottleneck), timer = null, mathOpen = false;
 
   function show(key) {
     const s = DATA.stages[key];
@@ -682,13 +686,21 @@ PAGE = Template("""
     const tag = key === DATA.bottleneck ? '<span class="tag red">BOTTLENECK</span>'
               : (s.tag ? '<span class="tag">' + s.tag + '</span>' : '');
     const bar = s.util === null ? '' : '<div class="bar"><div style="width:' + Math.min(s.util, 100) + '%"></div></div>';
-    card.innerHTML = '<h3>' + s.label + '</h3><p>' + s.explain + '</p>' +
+    const math = !s.fx ? '' : '<button class="link mathbtn" data-math>' + (mathOpen ? 'Hide the math' : 'Show the math &#8250;') +
+      '</button>' + (mathOpen ? '<div class="fxs">' + s.fx + '<div class="fxkey"><span class="c lv">blue</span> = your sliders</div></div>' : '');
+    card.style.display = "";
+    card.innerHTML = '<button class="x" data-close title="Close">&#215;</button><h3>' + s.label + '</h3><p>' + s.explain + '</p>' +
       s.rows.map(r => '<div class="row"><span>' + r[0] + '</span><b>' + r[1] + '</b></div>').join('') +
-      bar + tag + '<div class="fxs">' + s.fx + '<div class="fxkey"><span class="c lv">blue</span> = your sliders</div></div>' +
+      bar + tag + math +
       '<div class="owner">' + s.owner + '<br>Data: ' + s.systems + '</div>' +
       (key === "stoping" ? '<button class="link" data-goto="stopeView">Look inside the stopes &#8250;</button>' : '');
     idx = ORDER.indexOf(key);
   }
+  // Closing hides the card until a stage label, the tour or the arrows open it again.
+  document.addEventListener("click", e => {
+    if (e.target.closest("[data-close]")) card.style.display = "none";
+    if (e.target.closest("[data-math]")) { mathOpen = !mathOpen; show(ORDER[idx]); }
+  });
   function step(d) { show(ORDER[(idx + d + ORDER.length) % ORDER.length]); }
   function stopTour() { clearInterval(timer); timer = null; wrap.classList.remove("touring");
                         document.getElementById("tour").innerHTML = "&#9654; Tour the mine"; }
@@ -775,10 +787,11 @@ PAGE = Template("""
     clockTxt.innerHTML = "&#128336; <b>" + String(hh).padStart(2, "0") + ":" + String(mm).padStart(2, "0") +
       "</b> " + shift + " &#183; " + (ev ? "<b>" + ev.label + "</b>" : "working");
     dayMark.style.left = (h / 24 * 100).toFixed(2) + "%";
-    // Gold only pours in working hours, so the counter stalls during the orange stops.
-    const idle = DATA.day.events.reduce((a, e) => a + Math.max(0, Math.min(h, e.to) - e.from), 0);
-    const oz = DATA.gold.ozDay * (h - idle) / worked;
-    poured.innerHTML = "&#129351; Poured today: <b>" + Math.round(oz).toLocaleString() + " oz</b> &#183; " + cash(oz * DATA.gold.price);
+    // The engine runs the mill around the clock (24 h at its uptime), fed from the ore bin while the
+    // mine is stopped, so gold builds steadily and reaches the day's figure at the end of the day.
+    const oz = DATA.gold.ozDay * h / 24;
+    poured.innerHTML = "&#129351; Gold so far today: <b>" + Math.round(oz).toLocaleString() + " of " +
+      Math.round(DATA.gold.ozDay).toLocaleString() + " oz</b> &#183; " + cash(oz * DATA.gold.price);
   }
   const poured = document.getElementById("poured");
   // The development face runs one round per shift on the page clock, so its blast lands in the
@@ -1069,11 +1082,14 @@ PAGE = Template("""
         document.querySelectorAll(".sv-speeds button").forEach(x => x.classList.toggle("on", +x.dataset.s === sv.speed));
       }
       if (saved.view) switchView(saved.view);
+      if (saved.math) { mathOpen = true; show(ORDER[idx]); }
+      if (saved.cardClosed) card.style.display = "none";
       dayTick();
     }
   } catch (e) { sessionStorage.removeItem(KEY); }
   setInterval(() => { try { sessionStorage.setItem(KEY, JSON.stringify({
     h: clk.h, sec: clk.sec, playing: clk.playing, svgT: mineSvg.getCurrentTime(),
+    math: mathOpen, cardClosed: card.style.display === "none",
     view: document.getElementById("stopeView").style.display === "none" ? "mineView" : "stopeView",
     sv: { day: sv.day, speed: sv.speed, follow: sv.follow, sel: sv.sel, playing: sv.playing },
   })); } catch (e) {} }, 250);
@@ -1119,7 +1135,6 @@ def _notes(profile: MineProfile, r: Results, down: int) -> dict:
     cycle = [{"x": x, "y": y, "text": text}]
     if down > 0:
         cycle.append({"x": 135, "y": 425, "text": f"&#128295; {down} truck{'s' if down > 1 else ''} in for repair"})
-    cycle.append({"x": 1150, "y": 150, "text": f"&#129351; Gold pour: about {r.oz_recovered_per_day:,.0f} oz a day"})
     events = {
         "Shift change": {"x": 400, "y": 225, "text": "&#128119; Shift change. Crews heading underground"},
         "Meal break": {"x": 400, "y": 225, "text": "&#127869;&#65039; Meal break. Machines idle"},
@@ -1305,7 +1320,6 @@ def scene_html(profile: MineProfile, r: Results, reset: int = 0) -> str:
                              r.mucking.stopes_working, r.bottleneck,
                              r.mucking.limited_by == "loaders"),
         bx=bx, by=by, hoist_dur=speed("hoisting", 6.0), mill_dur=speed("milling", 2.5),
-        extras=_bubble(1138, 112, "gold", f"{r.oz_recovered_per_day:,.0f} oz today", 0.15, 0.55, 8.0), 
         loading="".join(loading),
         workshop=_workshop(down, int(s.hauling.truck_count.value), s.hauling.availability.value),
     )

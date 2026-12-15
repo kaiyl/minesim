@@ -15,7 +15,7 @@ def window(start: float, end: float, dur: float, begin: float = 0, attr: str = "
 
 
 ICONS = {"warn": ("#e5484d", "!"), "x": ("#e5484d", "&#10005;"), "check": ("#2fb170", "&#10003;"),
-         "clock": ("#2f80ed", "&#9719;"), "pause": ("#2f80ed", "&#10074;&#10074;"), "gold": ("#e0a72e", "Au")}
+         "clock": ("#2f80ed", "&#9719;"), "pause": ("#2f80ed", "&#10074;&#10074;")}
 
 
 def bubble(x: float, y: float, icon: str, text: str, start: float, end: float, dur: float,
