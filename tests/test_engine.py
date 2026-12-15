@@ -234,3 +234,15 @@ def test_recommendation_says_how_many_trucks_or_loaders_move_the_red():
     assert rec.label == "Add 2 loaders" and rec.new_value == 5
     after = run(apply_overrides(two_trucks, {rec.path: rec.new_value}))
     assert after.mucking.limited_by != "loaders" or after.bottleneck != "stoping"
+
+
+def test_the_recommendation_is_a_row_of_the_options_table():
+    from mine_explainer.engine import recommend
+    p = load_profile(PROFILE)
+    for _ in range(25):
+        rec = recommend(p)
+        if rec is None:
+            break
+        # Same label, same amount, same money: "Add 2 loaders" in the box is "Add 2 loaders" in the table.
+        assert rec in rank_levers(p), rec.label
+        p = apply_overrides(p, {rec.path: rec.new_value})

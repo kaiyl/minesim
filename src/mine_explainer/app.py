@@ -219,16 +219,14 @@ def hours_chart(results):
     st.altair_chart(chart, width="stretch")
 
 
-def levers_table(profile, r):
+def levers_table(profile, r, best):
     labels = {x.key: x.label for x in r.stages}
+    ranked = [lever for lever in rank_levers(profile) if abs(lever.margin_delta_per_year) > 1]
     rows = []
-    for lever in rank_levers(profile):
-        gain = lever.margin_delta_per_year
-        if abs(gain) <= 1:
-            continue
+    for lever in ranked:
         unit = get_param(profile, lever.path).unit
         rows.append({
-            "Lever": lever.label,
+            "Lever": ("💡 " if best is not None and lever.path == best.path else "") + lever.label,
             "Change": f"{fmt(lever.old_value, unit)} → {fmt(lever.new_value, unit)}",
             "Gold per year": ("+" if lever.oz_delta_per_year > 0 else "-") + ounces(lever.oz_delta_per_year),
             "Cost per year": money(lever.cost_per_year) if lever.cost_per_year > 0 else "None",
@@ -236,7 +234,11 @@ def levers_table(profile, r):
             "Bottleneck after": labels.get(lever.new_bottleneck, lever.new_bottleneck),
         })
     st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
-    st.caption("Cost per year is what the change costs to run each year (equipment paid off over its life, crews "
+    # Shift change or gold recovery can out-earn every red-stage lever, so say why they sit above the pick.
+    above = best is not None and ranked[0].path != best.path
+    st.caption(("💡 is the recommendation. It only picks from the red stage's sliders, so rows above it can pay "
+                "more. " if above else "")
+               + "Cost per year is what the change costs to run each year (equipment paid off over its life, crews "
                "and upkeep), not a one-time price. The costs are rough guesses, listed under The math › Money. "
                "Levers not listed don't touch the bottleneck, so they do nothing right now.")
 
@@ -400,7 +402,7 @@ def main():
             st.markdown(f"💡 **Recommendation:** Nothing on {red} pays on its own right now, because "
                         f"{behind} is right behind it. Best elsewhere: {best.label}. {earns(best)}")
         with st.expander("See all options", key=f"all_options_{_rn()}"):
-            levers_table(profile, r)
+            levers_table(profile, r, best)
     st.iframe(scene_html(profile, r, reset=_rn()), height=660)
 
     math_section(profile, r)
