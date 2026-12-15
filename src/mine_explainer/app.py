@@ -16,10 +16,29 @@ import streamlit as st
 
 import mine_explainer
 from mine_explainer.context import load_profile
-from mine_explainer.controls import CONTROLS, HELP, IN_MONEY, LEVER_PATHS, SECONDARY
-from mine_explainer.engine import change_cost, lever_stage, rank_levers, recommend, run
+from mine_explainer.controls import CONTROLS, HELP, IN_MONEY, LEVER_PATHS, SECONDARY, from_widget, to_widget
+from mine_explainer.engine import change_cost, rank_levers, recommend, run
 from mine_explainer.formulas import Term, fmt, formulas
-from mine_explainer.numbers import explain
+from mine_explainer.game import (
+    GOAL_OZ,
+    ICON,
+    TRUCKS,
+    best_fix,
+    fix,
+    fixes_for,
+    goal_line,
+    goal_share,
+    intro,
+    limit,
+    limit_line,
+    move_line,
+    moves_to_win,
+    other_fixes,
+    outcome,
+    win_line,
+    won,
+)
+from mine_explainer.numbers import explain, money, ounces
 from mine_explainer.scene import ORDER, scene_html, spare
 from mine_explainer.validate import apply_overrides, get_param, validate
 
@@ -52,6 +71,15 @@ h2, h3 { font-weight: 700 !important; letter-spacing: -0.01em; }
 [data-testid="stMetric"] [data-testid="stTooltipHoverTarget"] svg { color: #f5c542 !important;
                                                                       stroke: #f5c542 !important; opacity: 1; }
 [class*="st-key-advisor"] { background: #fff8e1; border-color: #f5c542 !important; }
+/* Fix buttons read as a list, so their labels line up on the left. */
+[class*="st-key-fix_"] button, [class*="st-key-fix_"] button div { justify-content: flex-start; text-align: left; }
+[class*="st-key-deploy"] button { padding: 0.7rem 1rem; }
+[class*="st-key-deploy"] button p { font-size: 1.05rem; font-weight: 700; }
+/* On a phone the mine and the fixes have to share one screen, so the page starts higher. */
+@media (max-width: 640px) {
+  [data-testid="stMainBlockContainer"] { padding-top: 3.2rem; }
+  h1 { font-size: 2rem !important; padding-top: 0 !important; }
+}
 </style>"""
 
 LOWER_IS_BETTER = {"stages.stoping.dilution", "stages.stoping.cure_days", "stages.hauling.cycle_min",
@@ -63,44 +91,20 @@ def base_profile():
     return load_profile(PROFILE_PATH)
 
 
-def money(x: float) -> str:
-    # Rounded for reading at a glance. The math section keeps the exact figures.
-    sign, a = ("-" if x < 0 else ""), abs(x)
-    if a >= 1e9:
-        return f"{sign}${a / 1e9:.1f}B"
-    if a >= 1e7:
-        return f"{sign}${a / 1e6:,.0f}M"
-    if a >= 1e5:
-        return f"{sign}${a / 1e6:.1f}M"
-    return f"{sign}${round(a, -1):,.0f}"
-
-
-def ounces(x: float) -> str:
-    a = abs(x)
-    return f"{a / 1000:,.0f}k oz" if a >= 1000 else f"{round(a, -1):,.0f} oz"
-
-
-def _from_widget(kind: str, value) -> float:
-    return value / 100 if kind == "pct" else float(value)
-
-
 def _current_overrides(profile) -> dict[str, float]:
     overrides = {}
-    for _, _, controls in CONTROLS:
-        for path, _, kind, _ in controls:
-            if path in st.session_state:
-                value = _from_widget(kind, st.session_state[path])
-                if abs(value - get_param(profile, path).value) > 1e-9:
-                    overrides[path] = value
+    for path in LEVER_PATHS:
+        if path in st.session_state:
+            value = from_widget(path, st.session_state[path])
+            if abs(value - get_param(profile, path).value) > 1e-9:
+                overrides[path] = value
     return overrides
 
 
 def _reset():
-    for _, _, controls in CONTROLS:
-        for path, *_ in controls:
-            st.session_state.pop(path, None)
+    _set_dials({})
     for key in [k for k in st.session_state if k == "hours_hauling" or str(k).startswith("assume_")]:
-        st.session_state.pop(key)
+        st.session_state[key] = False
     # Folds, the mine view's clock and gold counter are keyed on this, so bumping it starts them fresh.
     st.session_state["reset_n"] = st.session_state.get("reset_n", 0) + 1
 
@@ -109,19 +113,36 @@ def _rn() -> int:
     return st.session_state.get("reset_n", 0)
 
 
+def _start_over():
+    _reset()
+    st.session_state["moves"] = []
+
+
+def _set_dials(overrides: dict[str, float]):
+    # From a button callback only, so the sliders pick the values up when they draw. A dial going back to
+    # the baseline is set to it, not deleted: deleting resets the engine but leaves the slider on screen at
+    # its old value, and the next click sends that old value back.
+    base = base_profile()
+    for path in LEVER_PATHS:
+        st.session_state[path] = to_widget(path, overrides.get(path, get_param(base, path).value))
+
+
+def _move(label: str, path: str, new: float):
+    """A fix button: move one dial a step and remember it, for the status line and Undo."""
+    base = base_profile()
+    before = _current_overrides(base)
+    st.session_state[path] = to_widget(path, new)
+    st.session_state["move_n"] = st.session_state.get("move_n", 0) + 1
+    st.session_state.setdefault("moves", []).append({"label": label, "path": path, "before": before,
+                                                      "after": _current_overrides(base),
+                                                      "n": st.session_state["move_n"]})
+
+
+def _undo():
+    _set_dials(st.session_state["moves"].pop()["before"])
+
+
 LABELS = {path: label for _, _, controls in CONTROLS for path, label, *_ in controls}
-
-
-def baseline_bar(base, overrides: dict[str, float]):
-    if not overrides:
-        return
-    changes = []
-    for path, value in overrides.items():
-        p = get_param(base, path)
-        changes.append(f"{LABELS.get(path, path)} **{fmt(p.value, p.unit)} → {fmt(value, p.unit)}**")
-    left, right = st.columns([5, 1], vertical_alignment="center")
-    left.markdown("Changed from the baseline: " + " · ".join(changes))
-    right.button("↺ Reset to baseline", on_click=_reset, type="primary", width="stretch", key="reset_main")
 
 
 def earns(lever) -> str:
@@ -155,8 +176,9 @@ def _slider(base, path, label, kind, step, tip):
 
 def sidebar(profile):
     overrides = _current_overrides(profile)
+    st.sidebar.caption("Every dial in the mine. The fix buttons move these one step at a time.")
     if overrides:
-        st.sidebar.button("↺ Reset to baseline", on_click=_reset, key="reset_side")
+        st.sidebar.button("↺ Start over", on_click=_start_over, key="reset_side")
 
     try:
         current = apply_overrides(profile, overrides)
@@ -362,16 +384,100 @@ def math_section(base, profile, r):
                 st.dataframe(df, hide_index=True, width="stretch")
 
 
+def fix_buttons(base, overrides: dict[str, float], levers):
+    for lever in levers:
+        f = fix(base, overrides, lever)
+        label, key = f"{ICON[lever.path]} {lever.label}", f"fix_{lever.path}"
+        if f is None:
+            st.button(label, key=key, disabled=True, width="stretch", help="Already as far as this mine allows.")
+            continue
+        unit = get_param(base, lever.path).unit
+        st.button(f"{label} · {money(f.cost_per_year)} a year", key=key, width="stretch",
+                  help=f"{LABELS[lever.path]}: {fmt(f.old, unit)} → {fmt(f.new, unit)}.",
+                  on_click=_move, args=(lever.label, lever.path, f.new))
+
+
+def hint(base, overrides, r):
+    best = best_fix(base, overrides, r)
+    if best is None:
+        st.markdown("Both fixes here are maxed out. Try another stage.")
+        return
+    out = outcome(base, overrides, {**overrides, best.lever.path: best.new})
+    st.markdown(move_line(best.lever.label, out))
+    st.button("Do it", type="primary", key="do_hint", on_click=_move, args=(best.lever.label, best.lever.path, best.new))
+
+
+def game_panel(base, profile, r, overrides: dict[str, float], last: dict | None, extra: float):
+    """The game: how close the gold goal is, what the last move did, what holds the mine back, and the fixes."""
+    moves = st.session_state.get("moves", [])
+    with st.container(border=True, key="advisor"):
+        st.progress(goal_share(r), text=f"{goal_line(r)} · {money(r.margin_per_year - extra)} margin")
+        if get_param(profile, TRUCKS).value == 0:
+            st.markdown(intro())
+            st.button("🚚 Deploy your first truck", type="primary", width="stretch", key="deploy",
+                      on_click=_move, args=("Deploy your first truck", TRUCKS, 1))
+            return
+        lines, before = [], None
+        if last:
+            prev = apply_overrides(base, last["before"])
+            first = last["path"] == TRUCKS and get_param(prev, TRUCKS).value == 0
+            before = None if first else run(prev)
+            lines.append(move_line(last["label"], outcome(base, last["before"], last["after"]), first))
+        if won(r):
+            lines.append(win_line(moves_to_win(base, moves)))
+        lines.append(limit_line(r, before))
+        st.markdown("\n\n".join(lines))
+        fix_buttons(base, overrides, fixes_for(limit(r)))
+        with st.expander("Fix another stage", key=f"other_stages_{_rn()}"):
+            fix_buttons(base, overrides, other_fixes(r))
+        with st.container(horizontal=True, key="game_row"):
+            st.button("↶ Undo", key="undo", on_click=_undo, disabled=last is None)
+            with st.popover("💡 Hint", key="hint"):
+                hint(base, overrides, r)
+            st.button("↺ Start over", key="start_over", on_click=_start_over)
+
+
+def hud(base, profile, r, last: dict | None, extra: float):
+    """The four numbers, each with its working in the ? help. After a move, they show what it changed."""
+    b = run(apply_overrides(base, last["before"])) if last else None
+    b_extra = change_cost(base, last["before"]) if last else 0.0
+
+    def delta(now, then, fn):
+        if then is None or abs(now - then) < 0.5:
+            return None
+        return ("+" if now > then else "-") + fn(abs(now - then))
+
+    k = st.columns(4)
+    margin = r.margin_per_year - extra
+    cost_oz = r.cost_per_oz + extra / r.oz_per_year if r.oz_per_year else 0
+    b_cost_oz = b.cost_per_oz + b_extra / b.oz_per_year if b and b.oz_per_year else None
+    tip = {key: "\n\n".join(steps) for key, steps in explain(profile, r, extra).items()}
+    k[0].metric("Gold per year", ounces(r.oz_per_year), border=True, help=tip["gold"],
+                delta=delta(r.oz_per_year, b.oz_per_year if b else None, ounces))
+    k[1].metric("Cost per ounce", money(cost_oz) if r.oz_recovered_per_day else "No gold", border=True,
+                help=tip["cost"], delta=delta(cost_oz, b_cost_oz, money) if r.oz_per_year else None,
+                delta_color="inverse")
+    k[2].metric("Margin per year", money(margin), border=True, help=tip["margin"],
+                delta=delta(margin, b.margin_per_year - b_extra if b else None, money))
+    moved = b is not None and r.bottleneck != b.bottleneck
+    k[3].metric("Bottleneck", r.bottleneck.title(), border=True, help=tip["bottleneck"],
+                delta=f"was {b.bottleneck.title()}" if moved else None, delta_color="off")
+    if abs(extra) > 1:
+        what = "the equipment, crews and upgrades you added" if extra > 0 else "what you took away (a saving)"
+        st.caption(f"Cost and margin include about **{money(abs(extra))} a year** for {what}, using the rough "
+                   "lever costs in The math › Money. Big changes would also need capital, ventilation, power and "
+                   "permits that this model leaves out.")
+
+
 def main():
-    st.set_page_config(page_title="MineSim", page_icon="⛏️", layout="wide")
+    st.set_page_config(page_title="MineSim", page_icon="⛏️", layout="wide", initial_sidebar_state="collapsed")
     base = base_profile()
     overrides = sidebar(base)
     profile = apply_overrides(base, overrides)
 
     st.title("⛏️ MineSim")
-    st.markdown("**Chase the bottleneck through an underground gold mine.** Ore goes through five stages to become "
-                "gold. The slowest stage holds back the whole mine, and it shows up red. Move its sliders on the left "
-                "to get more gold out, then chase the red to the next stage.")
+    st.markdown("**Run an underground gold mine.** Find the stage holding it back, fix it, "
+                f"and get to {GOAL_OZ} oz of gold a day.")
 
     issues = validate(profile)
     for issue in issues:
@@ -380,53 +486,27 @@ def main():
         st.stop()
 
     r = run(profile)
-    b = run(base)
-    changed = bool(overrides)
-
-    def delta(now, then, fn):
-        diff = now - then
-        return None if not changed or abs(diff) < 0.5 else ("+" if diff > 0 else "-") + fn(abs(diff))
-
-    baseline_bar(base, overrides)
-    k = st.columns(4)
     # Added trucks, loaders, crews and upgrades cost money the engine's fixed costs don't cover.
     extra = change_cost(base, overrides)
-    margin = r.margin_per_year - extra
-    cost_oz = r.cost_per_oz + extra / r.oz_per_year if r.oz_per_year else 0
-    tip = {key: "\n\n".join(steps) for key, steps in explain(profile, r, extra).items()}
-    k[0].metric("Gold per year", ounces(r.oz_per_year), border=True, help=tip["gold"],
-                delta=delta(r.oz_per_year, b.oz_per_year, ounces))
-    cost_ok = r.oz_recovered_per_day and b.oz_recovered_per_day
-    k[1].metric("Cost per ounce", money(cost_oz) if r.oz_recovered_per_day else "No gold", border=True,
-                help=tip["cost"],
-                delta=delta(cost_oz, b.cost_per_oz, money) if cost_ok else None, delta_color="inverse")
-    k[2].metric("Margin per year", money(margin), border=True, help=tip["margin"],
-                delta=delta(margin, b.margin_per_year, money))
-    moved = changed and r.bottleneck != b.bottleneck
-    k[3].metric("Bottleneck", r.bottleneck.title(), border=True, help=tip["bottleneck"],
-                delta=f"was {b.bottleneck.title()}" if moved else None, delta_color="off")
+    moves = st.session_state.get("moves", [])
+    # The last move only explains the mine if nothing changed since, like a slider in the sidebar.
+    last = moves[-1] if moves and moves[-1]["after"] == overrides else None
 
-    if abs(extra) > 1:
-        what = "the equipment, crews and upgrades you added" if extra > 0 else "what you took away (a saving)"
-        st.caption(f"Cost and margin include about **{money(abs(extra))} a year** for {what}, using the rough "
-                   "lever costs in The math › Money. Big changes would also need capital, ventilation, power and "
-                   "permits that this model leaves out.")
-    with st.container(border=True, key="advisor"):
-        best = recommend(profile)
-        if best is None:
-            st.markdown("💡 **Recommendation:** Nothing on the list pays for itself right now.")
-        elif lever_stage(best.path) == r.bottleneck:
-            st.markdown(f"💡 **Recommendation:** {best.label}. {earns(best)}{next_red(r, best)}")
-        else:
-            # Two stages can be nearly tied, so fixing the red one alone barely helps. Say so, rather than
-            # point at another stage with no reason given.
-            red, behind = r.stages[0].label, r.stages[1].label
-            st.markdown(f"💡 **Recommendation:** Nothing on {red} pays on its own right now, because "
-                        f"{behind} is right behind it. Best elsewhere: {best.label}. {earns(best)}")
-        with st.expander("See all options", key=f"all_options_{_rn()}"):
-            levers_table(profile, r, best)
-    st.iframe(scene_html(profile, r, reset=_rn()), height=660)
+    # On a phone the columns stack, so the mine comes first and the fixes sit under it.
+    scene, panel = st.columns([7, 3])
+    with panel:
+        game_panel(base, profile, r, overrides, last, extra)
+    with scene:
+        event = None
+        if last:
+            event = {"n": last["n"], "path": last["path"],
+                     "steps": get_param(profile, last["path"]).value
+                     - get_param(apply_overrides(base, last["before"]), last["path"]).value}
+        st.iframe(scene_html(profile, r, reset=_rn(), event=event), height="content")
 
+    hud(base, profile, r, last, extra)
+    with st.expander("📋 Every fix, ranked by what it earns", key=f"all_options_{_rn()}"):
+        levers_table(profile, r, recommend(profile))
     math_section(base, profile, r)
 
 

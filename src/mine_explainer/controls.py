@@ -62,3 +62,17 @@ HELP = {
 IN_MONEY = {"market.gold_price_per_oz"}
 
 LEVER_PATHS = {path for _, _, controls in CONTROLS for path, *_ in controls}
+
+KIND = {path: kind for _, _, controls in CONTROLS for path, _, kind, _ in controls}
+
+
+def to_widget(path: str, value: float):
+    """What a slider holds for a profile value: percents for fractions, whole numbers where it counts."""
+    kind = KIND[path]
+    if kind == "pct":
+        return round(value * 100)
+    return int(round(value)) if kind == "int" else float(value)
+
+
+def from_widget(path: str, value) -> float:
+    return value / 100 if KIND[path] == "pct" else float(value)

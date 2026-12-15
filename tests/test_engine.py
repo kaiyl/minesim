@@ -6,10 +6,11 @@ from mine_explainer.context import load_profile
 from mine_explainer.engine import rank_levers, run
 from mine_explainer.validate import apply_overrides
 
-PROFILE = Path(__file__).parent.parent / "profiles" / "underground_gold.yaml"
+# A fixed mine for checking mechanics, so retuning the game's starting values doesn't move these tests.
+PROFILE = Path(__file__).parent / "fixtures" / "mechanics_mine.yaml"
 
 
-# The demo baseline starts at one truck and slow tunnels. These tests check how a fully equipped mine behaves.
+# The demo baseline starts with no trucks and slow tunnels. These tests check how a fully equipped mine behaves.
 FULL_MINE = {"stages.hauling.truck_count": 10, "stages.hauling.cycle_min": 60,
              "stages.stoping.active_stopes": 24, "stages.loading.loader_count": 10,
              "stages.development.rate_m_per_day": 45}
@@ -140,12 +141,14 @@ def test_front_page_explanations_match_the_engine(profile):
     assert "**Hauling**" in why["bottleneck"][0]
 
 
-def test_demo_baseline_starts_with_one_truck_and_hauling_as_the_limit():
+def test_demo_baseline_starts_with_no_trucks_so_nothing_moves():
     base = load_profile(PROFILE)
     r = run(base)
-    assert base.stages.hauling.truck_count.value == 1 and base.stages.hauling.cycle_min.value == 20
-    assert r.bottleneck == "hauling"
-    assert rank_levers(base)[0].path.startswith("stages.hauling")
+    assert base.stages.hauling.truck_count.value == 0 and base.stages.hauling.cycle_min.value == 20
+    assert r.bottleneck == "hauling" and r.ore_milled_t == 0 and r.oz_per_year == 0
+    # The mine still pays its fixed costs with no ore moving.
+    assert r.margin_per_year < 0
+    assert rank_levers(base)[0].path == "stages.hauling.truck_count"
 
 
 def test_every_lever_the_recommendation_can_name_has_a_slider():
@@ -226,9 +229,10 @@ def test_stopes_working_depends_on_the_ore_moved_not_how_many_stopes_are_planned
 
 def test_recommendation_says_how_many_trucks_or_loaders_move_the_red():
     from mine_explainer.engine import recommend
-    base = load_profile(PROFILE)
+    base = apply_overrides(load_profile(PROFILE), {"stages.hauling.truck_count": 1})
     first = recommend(base)
     assert (first.label, first.new_bottleneck) == ("Add one truck", "stoping")
+    assert recommend(load_profile(PROFILE)).label == "Add 2 trucks"
     two_trucks = apply_overrides(base, {"stages.hauling.truck_count": 2})
     rec = recommend(two_trucks)
     assert rec.label == "Add 2 loaders" and rec.new_value == 5

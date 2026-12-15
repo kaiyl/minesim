@@ -8,10 +8,11 @@ from mine_explainer.engine import run
 from mine_explainer.scene import scene_html, spare
 from mine_explainer.validate import apply_overrides
 
-PROFILE = Path(__file__).parent.parent / "profiles" / "underground_gold.yaml"
+# A fixed mine for checking mechanics, so retuning the game's starting values doesn't move these tests.
+PROFILE = Path(__file__).parent / "fixtures" / "mechanics_mine.yaml"
 
 
-# The demo baseline starts at one truck and slow tunnels. These tests check how a fully equipped mine behaves.
+# The demo baseline starts with no trucks and slow tunnels. These tests check how a fully equipped mine behaves.
 FULL_MINE = {"stages.hauling.truck_count": 10, "stages.hauling.cycle_min": 60,
              "stages.stoping.active_stopes": 24, "stages.loading.loader_count": 10,
              "stages.development.rate_m_per_day": 45}
@@ -150,7 +151,7 @@ def test_the_bay_never_gives_more_buckets_than_the_gap_lets_the_loader_stock():
 
 
 def test_huge_spare_room_reads_as_words_not_a_silly_percent():
-    r = run(load_profile(PROFILE))
+    r = run(apply_overrides(load_profile(PROFILE), {"stages.hauling.truck_count": 1}))
     by = {x.key: x for x in r.stages}
     assert spare(by["hoisting"], r.ore_milled_t) == "lots of spare room"
 
@@ -183,3 +184,35 @@ def test_hauling_card_matches_the_formula_under_it():
     html = scene_html(base, r)
     limit = f"{next(s for s in r.stages if s.key == 'hauling').ore_limit_t:,.0f}"
     assert f'"Ore moving / can move", "{limit} / {limit} t/day"' in html
+
+
+def test_an_empty_mine_draws_no_truck_and_a_still_hoist():
+    base = load_profile(PROFILE)
+    html = scene_html(base, run(base))
+    assert "no truck yet" in html and "No trucks yet" in html
+    assert 'values="300;55;300"' not in html
+    moving = apply_overrides(base, {"stages.hauling.truck_count": 1})
+    assert 'values="300;55;300"' in scene_html(moving, run(moving))
+
+
+def test_a_fix_pops_up_where_it_lands():
+    profile = full_mine()
+    r = run(profile)
+    one = scene_html(profile, r, event={"n": 4, "path": "stages.hauling.truck_count", "steps": 1})
+    assert "New truck on the ramp" in one
+    two = scene_html(profile, r, event={"n": 5, "path": "stages.loading.loader_count", "steps": 2})
+    assert "2 new loaders at the stopes" in two
+    assert '"event": null' in scene_html(profile, r)
+
+
+def test_a_phone_gets_stage_chips_with_the_red_one_marked():
+    profile = full_mine()
+    r = run(profile)
+    html = scene_html(profile, r)
+    assert f'class="chip bottleneck" data-key="{r.bottleneck}"' in html
+    assert html.count('class="chip') == 5
+
+
+def test_the_stope_label_says_it_is_counting_stopes():
+    one = apply_overrides(load_profile(PROFILE), {"stages.hauling.truck_count": 1})
+    assert "5 stopes working, 5 waiting on trucks" in scene_html(one, run(one))

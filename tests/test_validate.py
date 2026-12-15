@@ -5,7 +5,8 @@ import pytest
 from mine_explainer.context import load_profile
 from mine_explainer.validate import apply_overrides, get_param, low_confidence, validate
 
-PROFILE = Path(__file__).parent.parent / "profiles" / "underground_gold.yaml"
+# A fixed mine for checking mechanics, so retuning the game's starting values doesn't move these tests.
+PROFILE = Path(__file__).parent / "fixtures" / "mechanics_mine.yaml"
 
 
 @pytest.fixture
@@ -46,7 +47,7 @@ def test_overrides_are_tagged_and_do_not_touch_the_original(profile):
     p = apply_overrides(profile, {"stages.hauling.truck_count": 12})
     changed = get_param(p, "stages.hauling.truck_count")
     assert (changed.value, changed.source) == (12, "user input")
-    assert get_param(profile, "stages.hauling.truck_count").value == 1
+    assert get_param(profile, "stages.hauling.truck_count").value == 0
 
 
 def test_low_confidence_list_includes_draft_guesses(profile):

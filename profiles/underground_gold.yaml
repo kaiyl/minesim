@@ -63,10 +63,9 @@ stages:
     - shift reports
     - SAP PM
     rate_m_per_day:
-      value: 35
+      value: 39
       unit: m/day
-      source: 'Demo baseline: enough to cover early production at 8 m per 1,000 t, but tunnels fall behind once
-        trucks, loaders and stopes are added, so development takes a turn as the bottleneck before the mill'
+      source: 'Demo baseline: a little short of what a full mill needs at 8 m per 1,000 t, so tunnels become the bottleneck after stoping. Set so that fixing the bottleneck goes through each stage once, in order'
       confidence: medium
       range:
       - 15
@@ -107,19 +106,18 @@ stages:
     - cavity scans
     - shift reports
     active_stopes:
-      value: 10
+      value: 7
       unit: stopes
-      source: 'Demo baseline: few enough that trucks, loaders and stopes each take a turn as the bottleneck on the way to the mill.
-        Peer mine NI 43-101 reports suggest about 1,000 t/d per stope while mucking, so 20 to 25 stopes at full production'
+      source: 'Demo baseline: as few stopes as possible so the mine is easy to follow, with bigger stopes to make up the tonnes. Peer mine NI 43-101 reports suggest 20 to 25 smaller stopes at full production'
       confidence: medium
       range:
       - 1
       - 36
       note: Stopes in rotation at any time, each somewhere in its cycle.
     stope_tonnes:
-      value: 10000
+      value: 28500
       unit: t
-      source: 'Peer mine NI 43-101 reports: average stopes of roughly 8,000 to 12,000 t'
+      source: 'Demo baseline: large, so a handful of stopes can feed the mill. Peer mine NI 43-101 reports show average stopes of roughly 8,000 to 12,000 t'
       confidence: medium
       range:
       - 5000
@@ -183,10 +181,9 @@ stages:
     - Fleet management system
     - SAP PM
     loader_count:
-      value: 3
+      value: 8
       unit: loaders
-      source: 'Demo baseline: a few loaders to match the few stopes. Peer mine NI 43-101 reports run about
-        one loader per 600 to 700 t/d of production'
+      source: 'Demo baseline: peer mine NI 43-101 reports run about one loader per 600 to 700 t/d of production. Set so that fixing the bottleneck goes through each stage once, in order'
       confidence: medium
       range:
       - 1
@@ -242,13 +239,13 @@ stages:
     - SAP PM
     - fuel system
     truck_count:
-      value: 1
+      value: 0
       unit: trucks
-      source: 'Demo baseline: start with one truck and add more. Peer mines in NI 43-101 reports and Island
-        Gold (2022) run about one truck per 500 to 600 t/d on long ramp hauls'
+      source: 'Demo baseline: the mine starts with no trucks, so the first move is deploying one. Peer mines in
+        NI 43-101 reports and Island Gold (2022) run about one truck per 500 to 600 t/d on long ramp hauls'
       confidence: medium
       range:
-      - 1
+      - 0
       - 20
     payload_rated_t:
       value: 55
@@ -300,9 +297,9 @@ stages:
     - Hoist PLC/SCADA
     - plant historian (e.g. PI)
     rated_tph:
-      value: 380
+      value: 310
       unit: t/h
-      source: 'Typical of shafts at mid-size Canadian mines with about 20 t skips'
+      source: 'Demo baseline: a shaft a little too small for the mill, so hoisting is the last bottleneck. Mid-size Canadian shafts with about 20 t skips often run 350 to 400 t/h. Set so that fixing the bottleneck goes through each stage once, in order'
       confidence: medium
       range:
       - 190

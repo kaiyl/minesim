@@ -481,8 +481,10 @@ def _playbar(total: float, starts: list[float]) -> str:
 def stope_view(profile: MineProfile, base: Results) -> tuple[str, dict]:
     if base.ore_mined_t <= 0:
         label = next(s.label for s in base.stages if s.key == base.bottleneck)
-        html = (f'<div style="padding:120px 60px;font-size:15px;color:#4a5866">No ore is moving: '
-                f'<b>{label}</b> has no capacity, so no stope can start.</div>')
+        why = ("the mine has <b>no trucks</b> to carry it" if not profile.stages.hauling.truck_count.value
+               else f"<b>{label}</b> has no capacity")
+        html = (f'<div style="padding:100px 24px;font-size:15px;color:#4a5866;text-align:center">'
+                f'No ore is moving yet: {why}, so no stope can start.</div>')
         return html, {"blocks": [], "phases": [], "total": 1, "dps": DAYS_PER_SECOND}
     lay = layout_for(profile)
     blocks, waits = schedule(profile, base, lay)

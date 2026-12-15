@@ -9,10 +9,11 @@ from mine_explainer.engine import run
 from mine_explainer.stope_view import ROWS, layout_for, pace, phases, round_starts, schedule, stope_view
 from mine_explainer.validate import apply_overrides
 
-PROFILE = Path(__file__).parent.parent / "profiles" / "underground_gold.yaml"
+# A fixed mine for checking mechanics, so retuning the game's starting values doesn't move these tests.
+PROFILE = Path(__file__).parent / "fixtures" / "mechanics_mine.yaml"
 
 
-# The demo baseline starts at one truck and slow tunnels. These tests check how a fully equipped mine behaves.
+# The demo baseline starts with no trucks and slow tunnels. These tests check how a fully equipped mine behaves.
 FULL_MINE = {"stages.hauling.truck_count": 10, "stages.hauling.cycle_min": 60,
              "stages.stoping.active_stopes": 24, "stages.loading.loader_count": 10,
              "stages.development.rate_m_per_day": 45}
@@ -165,7 +166,7 @@ def test_demo_baseline_grid_fits_the_mine_plan():
 
 def test_stope_pace_names_loaders_when_they_are_the_limit():
     from mine_explainer.stope_view import stope_view
-    base = load_profile(PROFILE)
+    base = apply_overrides(load_profile(PROFILE), {"stages.hauling.truck_count": 1})
     html, _ = stope_view(base, run(base))
     assert "The mine plan allows up to 10 stopes to be mined at once" in html
     tight = apply_overrides(base, {"stages.stoping.active_stopes": 3})
@@ -174,3 +175,9 @@ def test_stope_pace_names_loaders_when_they_are_the_limit():
     short = apply_overrides(base, {"stages.stoping.active_stopes": 18, "stages.hauling.truck_count": 9})
     html, _ = stope_view(short, run(short))
     assert "Set by <b>loaders</b>" in html
+
+
+def test_an_empty_mine_says_there_are_no_trucks_to_move_the_ore():
+    base = load_profile(PROFILE)
+    html, _ = stope_view(base, run(base))
+    assert "no trucks" in html

@@ -1,3 +1,4 @@
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -95,21 +96,30 @@ class LeverResult:
         return self.margin_delta_per_year - self.cost_per_year
 
 
+def _up(x: float, step: float = 1) -> float:
+    return math.ceil(x / step - 1e-9) * step
+
+
+def _down(x: float, step: float = 1) -> float:
+    return math.floor(x / step + 1e-9) * step
+
+
+# Percent changes land on values the sliders can show: whole minutes and metres, rates in 10 t/h steps.
 LEVERS = [
     Lever("Add one truck", "stages.hauling.truck_count", lambda v: v + 1),
     Lever("Load trucks 5 points fuller", "stages.hauling.payload_fill", lambda v: min(v + 0.05, 1.0)),
-    Lever("Cut truck round trip 10%", "stages.hauling.cycle_min", lambda v: v * 0.9),
+    Lever("Cut truck round trip 10%", "stages.hauling.cycle_min", lambda v: _down(v * 0.9)),
     Lever("Raise truck uptime 3 points", "stages.hauling.availability", lambda v: min(v + 0.03, 0.98)),
     Lever("Add one loader", "stages.loading.loader_count", lambda v: v + 1),
     Lever("Shorten shift change 30 min", "time.shift_change_hours", lambda v: max(v - 0.5, 0)),
-    Lever("Raise hoist rate 10%", "stages.hoisting.rated_tph", lambda v: v * 1.1),
+    Lever("Raise hoist rate 10%", "stages.hoisting.rated_tph", lambda v: _up(v * 1.1, 10)),
     Lever("Raise hoist uptime 3 points", "stages.hoisting.availability", lambda v: min(v + 0.03, 0.98)),
-    Lever("Raise mill rate 10%", "stages.milling.rated_tph", lambda v: v * 1.1),
+    Lever("Raise mill rate 10%", "stages.milling.rated_tph", lambda v: _up(v * 1.1, 10)),
     Lever("Raise mill uptime 3 points", "stages.milling.availability", lambda v: min(v + 0.03, 0.98)),
     Lever("Recover 1 point more gold", "stages.milling.recovery", lambda v: min(v + 0.01, 0.97)),
     Lever("Cut waste rock mixed in by 3 points", "stages.stoping.dilution", lambda v: max(v - 0.03, 0.05)),
     Lever("Mine one more stope at once", "stages.stoping.active_stopes", lambda v: v + 1),
-    Lever("Drive tunnels 10% faster", "stages.development.rate_m_per_day", lambda v: v * 1.1),
+    Lever("Drive tunnels 10% faster", "stages.development.rate_m_per_day", lambda v: _up(v * 1.1)),
     Lever("Cut paste cure time 3 days", "stages.stoping.cure_days", lambda v: max(v - 3, 3)),
 ]
 
@@ -274,13 +284,19 @@ def change_cost(base: MineProfile, overrides: dict[str, float], levers: list[Lev
     return total
 
 
+def next_step(profile: MineProfile, lever: Lever) -> float:
+    """Where one pull of the lever moves its dial, never past the slider's range."""
+    p = get_param(profile, lever.path)
+    return min(max(lever.change(p.value), p.range[0]), p.range[1])
+
+
 def rank_levers(profile: MineProfile, levers: list[Lever] = LEVERS) -> list[LeverResult]:
     base = run(profile)
     ranked = []
     for lever in levers:
         old = get_param(profile, lever.path).value
-        new = lever.change(old)
-        if new == old:
+        new = next_step(profile, lever)
+        if abs(new - old) < 1e-9:
             continue
         r = run(apply_overrides(profile, {lever.path: new}))
         # Sized here, not just in the recommendation, so the table and the advice name the same change.
@@ -321,7 +337,9 @@ def sized(profile: MineProfile, rec: LeverResult, most: int = 30) -> LeverResult
     if rec.path not in COUNTED:
         return rec
     base = run(profile)
-    old = get_param(profile, rec.path).value
+    p = get_param(profile, rec.path)
+    old = p.value
+    most = min(most, int(p.range[1] - old))
     at = lambda n: run(apply_overrides(profile, {rec.path: old + n}))
     n, r = 1, at(1)
     while n < most and r.bottleneck == base.bottleneck:
