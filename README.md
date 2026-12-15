@@ -15,7 +15,7 @@ You follow the ore through five stages: development, stoping, hauling, hoisting 
 - **Whole mine.** An animated cross-section with trucks, the shaft and the mill. Hover anything for a plain explanation. A day clock shows shift changes, meal breaks and blasting, when the machines stop.
 - **Inside the stopes.** Each stope's life: drill, blast, muck, scan, fill and cure. Click any block to see a close-up and follow it through its cycle.
 - **Recommendation.** The best-paying fix right now. Open "See all options" for every lever ranked by money per year after a rough cost of making the change, and which stage becomes the bottleneck next.
-- **The math.** Every formula written out, with each input's source and how confident that source is.
+- **The math.** Every formula written out, with each input's source and how confident that source is. Money has a gold price slider, to see what a different price does to the money and to which fixes pay.
 
 ## Run it
 

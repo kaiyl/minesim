@@ -5,7 +5,7 @@ import pandas as pd
 import streamlit as st
 
 from mine_explainer.context import load_profile
-from mine_explainer.controls import CONTROLS, HELP, LEVER_PATHS, SECONDARY
+from mine_explainer.controls import CONTROLS, HELP, IN_MONEY, LEVER_PATHS, SECONDARY
 from mine_explainer.engine import change_cost, lever_stage, rank_levers, recommend, run
 from mine_explainer.formulas import Term, fmt, formulas
 from mine_explainer.numbers import explain
@@ -14,7 +14,7 @@ from mine_explainer.validate import apply_overrides, get_param, validate
 
 PROFILE_PATH = Path(__file__).parents[2] / "profiles" / "underground_gold.yaml"
 
-ICONS = {"Development": "⛏️", "Stoping and mucking": "💥", "Hauling": "🚚", "Hoisting": "🏗️", "Milling": "⚙️", "Working day": "🕒", "Gold price": "💰"}
+ICONS = {"Development": "⛏️", "Stoping and mucking": "💥", "Hauling": "🚚", "Hoisting": "🏗️", "Milling": "⚙️", "Working day": "🕒"}
 SIDEBAR_CSS = """<style>
 [class*="st-key-grp_hot"] { border: 2px solid #e5484d !important; background: rgba(229, 72, 77, 0.10); }
 [class*="st-key-grp_cool"] { opacity: 0.92; }
@@ -128,6 +128,18 @@ def next_red(r, best) -> str:
     return ""
 
 
+def _slider(base, path, label, kind, step, tip):
+    p = get_param(base, path)
+    low, high = p.range
+    if kind == "pct":
+        st.slider(f"{label} (%)", round(low * 100), round(high * 100),
+                  round(p.value * 100), step, key=path, help=tip)
+    elif kind == "int":
+        st.slider(label, int(low), int(high), int(p.value), step, key=path, help=tip)
+    else:
+        st.slider(label, float(low), float(high), float(p.value), float(step), key=path, help=tip)
+
+
 def sidebar(profile):
     overrides = _current_overrides(profile)
     if overrides:
@@ -146,8 +158,6 @@ def sidebar(profile):
         # Nudge the lever one step in its helpful direction and see if the engine makes more gold.
         if now is None:
             return ""
-        if path == "market.gold_price_per_oz":
-            return "Changes money only, not how much gold comes out."
         p = get_param(current, path)
         direction = -1 if path in LOWER_IS_BETTER else 1
         nudge = step / 100 if kind == "pct" else step
@@ -161,23 +171,18 @@ def sidebar(profile):
         return ""
 
     def slider(path, label, kind, step):
-        p = get_param(profile, path)
-        low, high = p.range
         # Hints live in the slider's hover help, so the sidebar stays clean. Only sliders with
         # something to say get the ? icon.
         tip = " ".join(x for x in (effect(path, kind, step), HELP.get(path)) if x) or None
-        if kind == "pct":
-            st.slider(f"{label} (%)", round(low * 100), round(high * 100),
-                      round(p.value * 100), step, key=path, help=tip)
-        elif kind == "int":
-            st.slider(label, int(low), int(high), int(p.value), step, key=path, help=tip)
-        else:
-            st.slider(label, float(low), float(high), float(p.value), float(step), key=path, help=tip)
+        _slider(profile, path, label, kind, step, tip)
 
     by_key = {x.key: x for x in now.stages} if now else {}
     with st.sidebar:
         st.markdown(SIDEBAR_CSS, unsafe_allow_html=True)
         for title, stages, controls in CONTROLS:
+            controls = [c for c in controls if c[0] not in IN_MONEY]
+            if not controls:
+                continue
             hot = now is not None and now.bottleneck in stages
             with st.container(border=True, key=f"grp_{'hot' if hot else 'cool'}_{title.split()[0].lower()}"):
                 step_no = f"{ORDER.index(stages[0]) + 1}. " if stages else ""
@@ -295,7 +300,7 @@ def _assumptions(profile, sections: list[str]):
     return pd.DataFrame(rows)
 
 
-def math_section(profile, r):
+def math_section(base, profile, r):
     st.subheader("The math")
     st.markdown(MATH_CSS + '<span class="chip lever"><small>you set it</small>Lever</span> '
                 '<span class="chip assume"><small>from the profile</small>Assumption<i style="background:#2fb170"></i></span> '
@@ -313,6 +318,10 @@ def math_section(profile, r):
             if stage is not None:
                 st.caption(f"Owner: {stage.owner} · Measured on: {stage.owner_kpi} · "
                            f"Data: {', '.join(stage.data_systems)}")
+            if key == "money":
+                with st.columns([1, 2])[0]:
+                    for path, label, kind, step in (c for _, _, cs in CONTROLS for c in cs if c[0] in IN_MONEY):
+                        _slider(base, path, label, kind, step, HELP.get(path))
             html = "".join(
                 f'<div class="fx"><span class="t">{f.title}</span>'
                 + " ".join(_chip(x) if isinstance(x, Term) else x for x in f.parts)
@@ -405,7 +414,7 @@ def main():
             levers_table(profile, r, best)
     st.iframe(scene_html(profile, r, reset=_rn()), height=660)
 
-    math_section(profile, r)
+    math_section(base, profile, r)
 
 
 main()

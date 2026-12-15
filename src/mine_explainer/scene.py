@@ -487,6 +487,8 @@ SVG = Template("""
     </g>
     <circle cx="1068" cy="118" r="13" fill="#f1f4f7" stroke="#9aa7b4"/>
     <circle cx="1100" cy="118" r="13" fill="#f1f4f7" stroke="#9aa7b4"/>
+    <text id="goldNow" x="1150" y="86" style="font-size:14px;font-weight:700;fill:#9a6a00;text-anchor:end"></text>
+    <text id="goldSub" x="1150" y="99" style="font-size:10px;fill:#6b7785;text-anchor:end"></text>
     <path d="M1124,132 L1130,122 L1146,122 L1152,132 Z" fill="#e0b84c">
       <animate attributeName="opacity" values="1;0.5;1" dur="1.6s" repeatCount="indefinite"/>
     </path>
@@ -738,7 +740,7 @@ PAGE = Template("""
     '<div class="daylegend"><span><i style="background:#fbe7a6"></i>Day shift</span><span><i style="background:#33476b"></i>Night shift</span>' +
     '<span><i style="background:#9aa7b4"></i>Shift change</span><span><i style="background:#f5a524"></i>Meal</span>' +
     '<span><i style="background:#e5484d"></i>Central blast</span></div>' +
-    '<div class="poured" id="poured"></div><small>Machines work <b>' + worked.toFixed(1).replace(".0", "") + ' of 24 h</b>. The rest is stops.</small>' +
+    '<small>Machines work <b>' + worked.toFixed(1).replace(".0", "") + ' of 24 h</b>. The rest is stops.</small>' +
     '<div class="daybtns"><button id="dayPP">&#10074;&#10074;</button><button id="dayBack" title="Previous stop">&#8249; Back</button>' +
     '<button id="dayNext" title="Next stop">Next &#8250;</button><span class="sp">' +
     SPEEDS.map(([n, sec], i) => '<button data-sec="' + sec + '"' + (i === 1 ? ' class="on"' : '') + '>' + n + '</button>').join("") +
@@ -790,10 +792,11 @@ PAGE = Template("""
     // The engine runs the mill around the clock (24 h at its uptime), fed from the ore bin while the
     // mine is stopped, so gold builds steadily and reaches the day's figure at the end of the day.
     const oz = DATA.gold.ozDay * h / 24;
-    poured.innerHTML = "&#129351; Gold so far today: <b>" + Math.round(oz).toLocaleString() + " of " +
-      Math.round(DATA.gold.ozDay).toLocaleString() + " oz</b> &#183; " + cash(oz * DATA.gold.price);
+    goldNow.textContent = Math.round(oz).toLocaleString() + " of " + Math.round(DATA.gold.ozDay).toLocaleString() + " oz";
+    goldSub.textContent = "so far today · " + cash(oz * DATA.gold.price);
   }
-  const poured = document.getElementById("poured");
+  // The counter sits by the gold pile in the mill, not in the clock card.
+  const goldNow = document.getElementById("goldNow"), goldSub = document.getElementById("goldSub");
   // The development face runs one round per shift on the page clock, so its blast lands in the
   // central blast window. Shift change and meals freeze it; the blast window itself plays.
   const devSvg = document.getElementById("devSvg");

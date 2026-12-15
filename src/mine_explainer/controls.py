@@ -53,6 +53,12 @@ SECONDARY = {
 HELP = {
     "stages.stoping.active_stopes": "How many stopes the mine plan works at once. Planners set it, but "
                                     "more needs tunnels driven ahead, fresh air and crews to work them.",
+    "market.gold_price_per_oz": "Changes the money only, never how much gold comes out or which stage is the "
+                                "bottleneck. At a lower price, some fixes stop paying for themselves.",
 }
+
+# Sliders shown under The math › Money instead of the sidebar. A mine can't set the gold price,
+# so it isn't one of the levers there.
+IN_MONEY = {"market.gold_price_per_oz"}
 
 LEVER_PATHS = {path for _, _, controls in CONTROLS for path, *_ in controls}
