@@ -101,7 +101,6 @@ LABELS = {path: label for _, _, controls in CONTROLS for path, label, *_ in cont
 
 def baseline_bar(base, overrides: dict[str, float]):
     if not overrides:
-        st.caption("This is the **baseline**. Move any slider and the numbers below show the change from here.")
         return
     changes = []
     for path, value in overrides.items():
@@ -130,10 +129,12 @@ def next_red(r, best) -> str:
 
 
 def sidebar(profile):
-    st.sidebar.button("↺ Reset to baseline", on_click=_reset, key="reset_side")
+    overrides = _current_overrides(profile)
+    if overrides:
+        st.sidebar.button("↺ Reset to baseline", on_click=_reset, key="reset_side")
 
     try:
-        current = apply_overrides(profile, _current_overrides(profile))
+        current = apply_overrides(profile, overrides)
         now = run(current)
     except (ValueError, ZeroDivisionError):
         current, now = None, None
@@ -220,11 +221,10 @@ def hours_chart(results):
 
 def levers_table(profile, r):
     labels = {x.key: x.label for x in r.stages}
-    rows, idle = [], []
+    rows = []
     for lever in rank_levers(profile):
         gain = lever.margin_delta_per_year
         if abs(gain) <= 1:
-            idle.append(lever.label.lower())
             continue
         unit = get_param(profile, lever.path).unit
         rows.append({
@@ -236,11 +236,9 @@ def levers_table(profile, r):
             "Bottleneck after": labels.get(lever.new_bottleneck, lever.new_bottleneck),
         })
     st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
-    st.caption("Cost per year is what the change costs to run each year: equipment paid off over its life, crews "
-               "and upkeep. It isn't a one-time price. Earns per year is the extra margin from more gold, minus that "
-               "cost. The costs are rough guesses, listed under The math › Money.")
-    if idle:
-        st.caption("No effect right now: " + ", ".join(idle) + ". They don't touch the bottleneck.")
+    st.caption("Cost per year is what the change costs to run each year (equipment paid off over its life, crews "
+               "and upkeep), not a one-time price. The costs are rough guesses, listed under The math › Money. "
+               "Levers not listed don't touch the bottleneck, so they do nothing right now.")
 
 
 CONF_DOT = {"high": "#2fb170", "medium": "#f5a524", "low": "#e5484d"}
@@ -347,7 +345,9 @@ def main():
     profile = apply_overrides(base, overrides)
 
     st.title("⛏️ MineSim")
-    st.caption(f"**{base.mine.name}** · {base.mine.method}. {base.mine.description}")
+    st.markdown("**Chase the bottleneck through an underground gold mine.** Ore goes through five stages to become "
+                "gold. The slowest stage holds back the whole mine, and it shows up red. Move its sliders on the left "
+                "to get more gold out, then chase the red to the next stage.")
 
     issues = validate(profile)
     for issue in issues:
@@ -369,8 +369,7 @@ def main():
     extra = change_cost(base, overrides)
     margin = r.margin_per_year - extra
     cost_oz = r.cost_per_oz + extra / r.oz_per_year if r.oz_per_year else 0
-    why = explain(profile, r, extra)
-    tip = {key: steps[0] for key, steps in why.items()}
+    tip = {key: "\n\n".join(steps) for key, steps in explain(profile, r, extra).items()}
     k[0].metric("Gold per year", ounces(r.oz_per_year), border=True, help=tip["gold"],
                 delta=delta(r.oz_per_year, b.oz_per_year, ounces))
     cost_ok = r.oz_recovered_per_day and b.oz_recovered_per_day
@@ -383,12 +382,6 @@ def main():
     k[3].metric("Bottleneck", r.bottleneck.title(), border=True, help=tip["bottleneck"],
                 delta=f"was {b.bottleneck.title()}" if moved else None, delta_color="off")
 
-    with st.expander("How these four numbers are worked out", key=f"how_{_rn()}"):
-        cols = st.columns(4)
-        for col, (key, title) in zip(cols, [("gold", "Gold per year"), ("cost", "Cost per ounce"),
-                                             ("margin", "Margin per year"), ("bottleneck", "Bottleneck")], strict=True):
-            col.markdown(f"**{title}**\n\n{why[key][0]}")
-            col.caption(" ".join(why[key][1:]))
     if abs(extra) > 1:
         what = "the equipment, crews and upgrades you added" if extra > 0 else "what you took away (a saving)"
         st.caption(f"Cost and margin include about **{money(abs(extra))} a year** for {what}, using the rough "
@@ -406,14 +399,9 @@ def main():
             red, behind = r.stages[0].label, r.stages[1].label
             st.markdown(f"💡 **Recommendation:** Nothing on {red} pays on its own right now, because "
                         f"{behind} is right behind it. Best elsewhere: {best.label}. {earns(best)}")
-    st.caption("Ore goes from the stopes, up the ramp by truck, up the shaft and into the mill. The red stage "
-               "limits the whole mine. Change its levers in the sidebar and watch the red move.")
+        with st.expander("See all options", key=f"all_options_{_rn()}"):
+            levers_table(profile, r)
     st.iframe(scene_html(profile, r, reset=_rn()), height=660)
-
-    st.subheader("What to fix first")
-    st.caption(f"One more tonne through the bottleneck is worth about {money(r.margin_per_extra_t)}, "
-               "because most of the mine's costs are fixed.")
-    levers_table(profile, r)
 
     math_section(profile, r)
 
