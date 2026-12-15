@@ -1,9 +1,20 @@
+import sys
 from pathlib import Path
+
+# Streamlit Cloud pulls a push without restarting Python. This file reruns from disk, but the modules
+# it imports stay cached at their old versions, so drop them whenever a file in this folder changes.
+# The imports have to come after that.
+# ruff: noqa: E402
+SOURCE_STAMP = max(f.stat().st_mtime for f in Path(__file__).parent.glob("*.py"))
+if getattr(sys.modules.get("mine_explainer"), "source_stamp", SOURCE_STAMP) != SOURCE_STAMP:
+    for name in [n for n in sys.modules if n.split(".")[0] == "mine_explainer"]:
+        del sys.modules[name]
 
 import altair as alt
 import pandas as pd
 import streamlit as st
 
+import mine_explainer
 from mine_explainer.context import load_profile
 from mine_explainer.controls import CONTROLS, HELP, IN_MONEY, LEVER_PATHS, SECONDARY
 from mine_explainer.engine import change_cost, lever_stage, rank_levers, recommend, run
@@ -11,6 +22,8 @@ from mine_explainer.formulas import Term, fmt, formulas
 from mine_explainer.numbers import explain
 from mine_explainer.scene import ORDER, scene_html, spare
 from mine_explainer.validate import apply_overrides, get_param, validate
+
+mine_explainer.source_stamp = SOURCE_STAMP
 
 PROFILE_PATH = Path(__file__).parents[2] / "profiles" / "underground_gold.yaml"
 
