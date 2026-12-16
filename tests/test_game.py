@@ -61,7 +61,7 @@ def test_a_fix_stops_at_the_end_of_its_slider():
     base = load_profile(PROFILE)
     assert fix(base, {TRUCKS: 20}, lever(TRUCKS)) is None
     # 10% faster from 69 m/day would be 76, past the slider's 70.
-    assert fix(base, {TRUCKS: 1, TUNNELS: 69}, lever(TUNNELS)).new == 70
+    assert fix(base, {TRUCKS: 1, TUNNELS: 199}, lever(TUNNELS)).new == 200
 
 
 def test_a_truck_costs_money_to_run():
@@ -171,3 +171,16 @@ def test_the_win_line_counts_the_moves():
 def test_every_stage_has_fixes_and_every_fix_has_an_icon_and_a_pop_up():
     assert all(1 <= len(fixes_for(k)) <= 2 for k in [*ORDER, "loaders", "stopes"] if k != "stoping")
     assert {x.path for x in LEVERS} == set(ICON) == set(FIX_NOTES)
+
+
+def test_playing_on_after_the_win_keeps_bringing_the_trucks_back():
+    # The sliders go far enough that a big mine outgrows its trucks, instead of getting stuck behind a full mill.
+    base = load_profile(PROFILE)
+    overrides = {TRUCKS: 4.0, LOADERS: 20.0, STOPES: 36.0, TUNNELS: 70.0, HOIST: 570.0, "stages.milling.rated_tph": 400.0}
+    for _ in range(250):
+        r = run(apply_overrides(base, overrides))
+        f = best_fix(base, overrides, r)
+        if f is None:
+            break
+        overrides[f.lever.path] = f.new
+    assert overrides[TRUCKS] >= 10 and oz_a_day(r) > 4000

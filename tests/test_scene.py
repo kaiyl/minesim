@@ -216,3 +216,24 @@ def test_a_phone_gets_stage_chips_with_the_red_one_marked():
 def test_the_stope_label_says_it_is_counting_stopes():
     one = apply_overrides(load_profile(PROFILE), {"stages.hauling.truck_count": 1})
     assert "5 stopes working, 5 waiting on trucks" in scene_html(one, run(one))
+
+
+def test_the_mine_draws_the_stopes_and_loaders_the_player_has():
+    from mine_explainer.scene import _stope_blocks
+
+    for stopes in (1, 7, 8, 12):
+        svg = _stope_blocks(stopes, stopes, 0)
+        assert svg.count('class="stope-on"') == stopes
+    for loaders in (0, 1, 7, 10):
+        assert _stope_blocks(7, 7, loaders).count('class="stope-loader"') == loaders
+    assert _stope_blocks(8, 5, 0).count('class="stope-on"') == 5
+
+
+def test_a_new_loader_or_stope_has_a_ring_to_flash():
+    from mine_explainer.scene import _fix_note, _stope_blocks
+
+    svg = _stope_blocks(7, 7, 6)
+    assert 'data-new="loader_count"' in svg and 'data-new="active_stopes"' in svg
+    event = {"n": 1, "path": "stages.loading.loader_count", "steps": 1}
+    assert _fix_note(event)["what"] == "loader_count"
+    assert _fix_note({**event, "steps": -1})["what"] is None

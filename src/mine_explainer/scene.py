@@ -48,13 +48,61 @@ def _stope(y1: float, y2: float, half: int) -> str:
 WAITING_ON = {"development": "new tunnels", "hauling": "trucks", "hoisting": "the hoist", "milling": "the mill"}
 
 
-def _stoping_area(active: int, busy: float, bottleneck: str = "", loaders_short: bool = False) -> str:
-    rows = [(330, 400), (420, 490), (510, 580)]
-    out = []
-    for y1, y2 in rows:
-        for half in (0, 1):
-            out.append(f'<polygon points="{_stope(y1, y2, half)}" fill="#efe3bd" stroke="#c9b98a" '
-                       f'stroke-dasharray="4 3"/>')
+STOPE_TOP, STOPE_BOTTOM, MAX_STOPES_DRAWN = 330, 580, 18
+
+
+def _new_ring(what: str, x: float, y: float, r: float) -> str:
+    # Hidden until the scene's script flashes it, right after the player buys one of these.
+    return (f'<circle class="newring" data-new="{what}" cx="{x:.0f}" cy="{y:.0f}" r="{r:.0f}" fill="none" '
+            f'stroke="#27ae60" stroke-width="3" opacity="0" pointer-events="none"/>')
+
+
+def _stope_blocks(active: int, busy: float, loaders: int) -> str:
+    """One block per stope the plan allows, the working ones lit, with the loaders spread through them."""
+    drawn = min(active, MAX_STOPES_DRAWN)
+    rows = 3
+    cols = max(2, -(-drawn // rows))
+    w, h = BAND_W / cols, (STOPE_BOTTOM - STOPE_TOP) / rows
+    working = min(drawn, round(busy))
+    out, cells = [], []
+    for i in range(cols * rows):
+        col, row = divmod(i, rows)
+        # Fills from the bottom up, one column at a time, so a new stope lands next to the last one.
+        row = rows - 1 - row
+        y1, y2 = STOPE_TOP + row * h + 5, STOPE_TOP + (row + 1) * h - 5
+        a, b = _band_left(y1) + col * w, _band_left(y2) + col * w
+        pts = " ".join(f"{x:.0f},{y:.0f}" for x, y in [(a + 2, y1), (a + w - 2, y1), (b + w - 2, y2), (b + 2, y2)])
+        if i >= drawn:
+            out.append(f'<polygon points="{pts}" fill="none" stroke="#c9b98a" stroke-dasharray="2 4" opacity="0.45"/>')
+            continue
+        cx, cy = (a + b + w) / 2, (y1 + y2) / 2
+        cells.append((cx, y2))
+        if i < working:
+            out.append(f'<polygon class="stope-on" points="{pts}" fill="#f3d97e" stroke="#b8963d">'
+                       f'<animate attributeName="fill" values="#f3d97e;#fbedb4;#f3d97e" dur="2.4s" '
+                       f'begin="{i * 0.3:.1f}s" repeatCount="indefinite"/></polygon>')
+        else:
+            out.append(f'<polygon points="{pts}" fill="#efe3bd" stroke="#c9b98a" stroke-dasharray="4 3"/>')
+        if i == drawn - 1:
+            out.append(_new_ring("active_stopes", cx, cy, min(w, h) / 2))
+    size = min(0.75, w / 62)
+    for k in range(loaders if cells else 0):
+        layer, i = divmod(k, len(cells))
+        if layer > 2:
+            break
+        cx, floor = cells[i]
+        x, y = cx, floor - 10 - 21 * layer
+        out.append(f'<g class="stope-loader" transform="translate({x - 5 * size:.0f},{y:.0f}) scale({size:.2f})"><g>'
+                   f'<animateTransform attributeName="transform" type="translate" values="-4,0;4,0;-4,0" '
+                   f'dur="{2.6 + 0.3 * (k % 4):.1f}s" repeatCount="indefinite"/>{_loader_shape()}</g></g>')
+        if k == loaders - 1:
+            out.append(_new_ring("loader_count", x, y - 4, 20))
+    return "\n".join(out)
+
+
+def _stoping_area(active: int, busy: float, bottleneck: str = "", loaders_short: bool = False,
+                  loaders: int = 0) -> str:
+    out = [_stope_blocks(active, busy, loaders)]
     label, w = f"{busy:.0f} of {active} stopes working", 170
     waiting = active - round(busy)
     if bottleneck in WAITING_ON and waiting > 0:
@@ -117,7 +165,8 @@ def _trucks(plan: list[tuple[int, float, float]], dur: float, payload_fill: floa
     if not plan:
         return "".join(out) + '<text x="120" y="392" class="lbl">every truck is waiting</text>'
     bed_h = 6 * min(payload_fill, 1.1)
-    for j, begin, dwell in plan:
+    for i, (j, begin, dwell) in enumerate(plan):
+        ring = _new_ring("truck_count", 0, -4, 26) if i == len(plan) - 1 else ""
         k = dwell + LOADED_SHARE * (1 - dwell)
         out.append(f"""
         <g class="truck">{_window(dwell, 1, dur, begin)}
@@ -131,7 +180,7 @@ def _trucks(plan: list[tuple[int, float, float]], dur: float, payload_fill: floa
           </g>
           <rect x="-15" y="-6" width="30" height="9" rx="2" fill="#2f80ed"/>
           <rect x="9" y="-12" width="7" height="7" rx="1" fill="#1f5fbf"/>
-          <circle cx="-9" cy="4" r="3" fill="#33414f"/><circle cx="9" cy="4" r="3" fill="#33414f"/>
+          <circle cx="-9" cy="4" r="3" fill="#33414f"/><circle cx="9" cy="4" r="3" fill="#33414f"/>{ring}
           <animateMotion dur="{dur:.2f}s" begin="{begin:.2f}s" repeatCount="indefinite"
                          keyPoints="0;0;0.5;1" keyTimes="0;{dwell:.4f};{k:.4f};1" calcMode="linear">
             <mpath href="#haulpath{j}"/>
@@ -595,6 +644,8 @@ PAGE = Template("""
   svg.ov { position: absolute; left: 0; top: 0; pointer-events: none; }
   svg.ov .stage { pointer-events: auto; }
   .daybar { cursor: pointer; }
+  .newring.flash { animation: newring 1.1s ease-in-out 4; }
+  @keyframes newring { 0%, 100% { opacity: 0; } 35%, 65% { opacity: 1; } }
   .daybar::before { content: ""; position: absolute; left: 0; right: 0; top: -8px; bottom: -8px; }
   .daytip { position: absolute; top: 18px; display: none; width: 210px; box-sizing: border-box; background: #1b2a3a;
             color: #fff; font-size: 11px; line-height: 1.4; padding: 6px 9px; border-radius: 8px; pointer-events: none;
@@ -1194,6 +1245,7 @@ PAGE = Template("""
     sessionStorage.setItem(KEY + "-fix", String(DATA.event.n));
     if (document.getElementById("mineView").style.display !== "none") {
       pop(DATA.event, "fix"); holdUntil = performance.now() + 4000;
+      document.querySelectorAll('.newring[data-new="' + DATA.event.what + '"]').forEach(x => x.classList.add("flash"));
     }
   }
   setInterval(() => { try { sessionStorage.setItem(KEY, JSON.stringify({
@@ -1246,7 +1298,8 @@ def _fix_note(event: dict | None) -> dict | None:
         return None
     x, y, one, many = FIX_NOTES[event["path"]]
     n = round(abs(event["steps"]))
-    return {"n": event["n"], "x": x, "y": y, "text": many.format(n=n) if many and n > 1 else one}
+    what = event["path"].split(".")[-1] if event["steps"] > 0 else None
+    return {"n": event["n"], "x": x, "y": y, "what": what, "text": many.format(n=n) if many and n > 1 else one}
 
 
 CHIPS = {"development": "Development", "stoping": "Stoping", "hauling": "Hauling", "hoisting": "Hoisting",
@@ -1487,7 +1540,8 @@ def scene_html(profile: MineProfile, r: Results, reset: int = 0, event: dict | N
         trucks=_trucks(plan, haul_s, s.hauling.payload_fill.value, trucks),
         stopes=_stoping_area(int(s.stoping.active_stopes.value),
                              r.mucking.stopes_working, r.bottleneck,
-                             r.mucking.limited_by == "loaders"),
+                             r.mucking.limited_by == "loaders",
+                             max(0, int(s.loading.loader_count.value) - max(1, len({j for j, _, _ in plan})))),
         bx=bx, by=by,
         hoist_anim=(f'<animate attributeName="y" values="300;55;300" dur="{speed("hoisting", 6.0)}s" '
                     'repeatCount="indefinite"/>') if flowing else "",

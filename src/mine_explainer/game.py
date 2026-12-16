@@ -182,4 +182,4 @@ def move_line(label: str, out: Outcome, first_truck: bool = False) -> str:
 
 def win_line(moves: int | None) -> str:
     took = f" in {moves} moves" if moves and moves > 1 else ""
-    return f"🏆 **You win! {GOAL_OZ} oz a day{took}.** Keep going if you want to see how much more this mine can make."
+    return f"🏆 **You win! {GOAL_OZ} oz a day{took}.**"

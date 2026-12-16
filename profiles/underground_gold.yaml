@@ -69,7 +69,7 @@ stages:
       confidence: medium
       range:
       - 15
-      - 70
+      - 200
     required_m_per_kt_ore:
       value: 8
       unit: m/kt
@@ -187,7 +187,7 @@ stages:
       confidence: medium
       range:
       - 1
-      - 20
+      - 60
     bucket_rated_t:
       value: 17
       unit: t
@@ -303,7 +303,7 @@ stages:
       confidence: medium
       range:
       - 190
-      - 570
+      - 1600
     availability:
       value: 0.9
       unit: fraction
@@ -327,7 +327,7 @@ stages:
       confidence: low
       range:
       - 130
-      - 400
+      - 1200
     availability:
       value: 0.93
       unit: fraction

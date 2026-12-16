@@ -405,6 +405,32 @@ def hint(base, overrides, r):
     st.button("Do it", type="primary", key="do_hint", on_click=_move, args=(best.lever.label, best.lever.path, best.new))
 
 
+# The sidebar starts closed, so the link opens it by pressing Streamlit's own button for that.
+SLIDERS_LINK = """<style>
+.sliders-tip { margin: 2px 0 0; font-size: 13px; line-height: 1.5; color: #6b7785; }
+.sliders-tip button { border: 0; padding: 0; background: none; font: inherit; font-weight: 600; color: #2f80ed; cursor: pointer; }
+.sliders-tip button:hover { text-decoration: underline; }
+</style>
+<p class="sliders-tip">%s <button type="button" class="open-sliders">%s &rarr;</button>%s</p>
+<script>
+if (!window.minesimSliders) {
+  window.minesimSliders = true;
+  document.addEventListener("click", e => {
+    if (!e.target.closest(".open-sliders")) return;
+    const b = document.querySelector('[data-testid="stExpandSidebarButton"]');
+    if (b) (b.querySelector("button") || b).click();
+  });
+}
+</script>"""
+
+
+def sliders_tip(r):
+    words = (("Now see how big you can get it.", "Open the sliders",
+              "<br>Too easy? Start over and drag the truck round trip to 30 min.") if won(r) else
+             ("Follow the buttons to win, hit Hint if you're stuck, or run it yourself with", "the sliders", ""))
+    st.html(SLIDERS_LINK % words, unsafe_allow_javascript=True)
+
+
 def game_panel(base, profile, r, overrides: dict[str, float], last: dict | None):
     """The game: how close the gold goal is, what the last move did, what holds the mine back, and the fixes."""
     moves = st.session_state.get("moves", [])
@@ -414,6 +440,7 @@ def game_panel(base, profile, r, overrides: dict[str, float], last: dict | None)
             st.markdown(intro())
             st.button("🚚 Deploy your first truck", type="primary", width="stretch", key="deploy",
                       on_click=_move, args=("Deploy your first truck", TRUCKS, 1))
+            sliders_tip(r)
             return
         lines, before = [], None
         if last:
@@ -433,6 +460,7 @@ def game_panel(base, profile, r, overrides: dict[str, float], last: dict | None)
             with st.popover("💡 Hint", key="hint"):
                 hint(base, overrides, r)
             st.button("↺ Start over", key="start_over", on_click=_start_over)
+        sliders_tip(r)
 
 
 def hud(base, profile, r, last: dict | None, extra: float):
@@ -441,7 +469,7 @@ def hud(base, profile, r, last: dict | None, extra: float):
     b_extra = change_cost(base, last["before"]) if last else 0.0
 
     def delta(now, then, fn):
-        if then is None or abs(now - then) < 0.5:
+        if then is None or fn(abs(now - then)) == fn(0):
             return None
         return ("+" if now > then else "-") + fn(abs(now - then))
 
