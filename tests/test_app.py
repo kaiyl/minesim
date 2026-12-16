@@ -59,5 +59,5 @@ def test_stoping_fixes_stay_hidden_until_the_player_looks_inside():
     assert "look_inside" in keys and loader not in keys and paste not in keys
     at.button(key="look_inside").click().run()
     keys = [b.key for b in at.button]
-    assert loader in keys and paste in keys
+    assert loader in keys and paste in keys and "look_inside" not in keys
     assert not at.exception

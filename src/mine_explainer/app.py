@@ -437,11 +437,11 @@ def game_panel(base, profile, r, overrides: dict[str, float], last: dict | None,
         stuck = r.bottleneck == "stoping"
         trip = _trip(profile)
         looked = trip in st.session_state.get("looked", set())
-        if stuck:
-            st.button("🔍 Look inside the stopes" if not looked else "🔍 Look inside again", key="look_inside",
-                      type="secondary" if looked else "primary", width="stretch", on_click=_look_inside, args=(trip,))
-        # The fixes for stoping show up once the player has been in to see the problem.
-        if not stuck or looked:
+        # The fixes for stoping replace this button once the player has been in to see the problem.
+        if stuck and not looked:
+            st.button("🔍 Look inside the stopes", key="look_inside", type="primary", width="stretch",
+                      on_click=_look_inside, args=(trip,))
+        else:
             fix_buttons(base, overrides, panel_fixes(r))
         with st.expander("Fix another stage", key=f"other_stages_{_rn()}"):
             fix_buttons(base, overrides, other_fixes(r))
