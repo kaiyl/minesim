@@ -25,16 +25,15 @@ from mine_explainer.game import (
     TRUCKS,
     best_fix,
     fix,
-    fixes_for,
     goal_line,
     goal_share,
     intro,
-    limit,
     limit_line,
     move_line,
     moves_to_win,
     other_fixes,
     outcome,
+    panel_fixes,
     win_line,
     won,
 )
@@ -283,7 +282,6 @@ def levers_table(profile, r, best):
                "Levers not listed don't touch the bottleneck, so they do nothing right now.")
 
 
-CONF_DOT = {"high": "#2fb170", "medium": "#f5a524", "low": "#e5484d"}
 MATH_CSS = """<style>
 .fx { margin: 2px 0 14px; line-height: 2.1; font-size: 14px; }
 .fx .t { font-size: 12px; font-weight: 600; color: #4a5866; display: block; line-height: 1.4; }
@@ -293,7 +291,6 @@ MATH_CSS = """<style>
 .chip.lever { background: #2f80ed; color: #fff; }
 .chip.assume { background: #eef1f4; color: #1b2a3a; border: 1px solid #d3d9e0; }
 .chip.derived { background: #fff; color: #1b2a3a; border: 1px dashed #9aa7b4; }
-.chip i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-left: 5px; }
 .eq { font-weight: 700; color: #1b2a3a; }
 </style>"""
 MATH_GROUPS = [
@@ -311,8 +308,7 @@ def _chip(t: Term) -> str:
         return f'<span class="chip derived"><small>{t.label}</small>{t.text}</span>'
     if t.path in LEVER_PATHS:
         return f'<span class="chip lever"><small>{t.label}</small>{t.text}</span>'
-    dot = f'<i style="background:{CONF_DOT[t.confidence]}"></i>'
-    return f'<span class="chip assume"><small>{t.label}</small>{t.text}{dot}</span>'
+    return f'<span class="chip assume"><small>{t.label}</small>{t.text}</span>'
 
 
 def _assumptions(profile, sections: list[str]):
@@ -338,10 +334,8 @@ def _assumptions(profile, sections: list[str]):
 def math_section(base, profile, r):
     st.subheader("The math")
     st.markdown(MATH_CSS + '<span class="chip lever"><small>you set it</small>Lever</span> '
-                '<span class="chip assume"><small>from the profile</small>Assumption<i style="background:#2fb170"></i></span> '
-                '<span class="chip derived"><small>worked out</small>Result of another line</span> '
-                '&nbsp; Dot = confidence: <span style="color:#2fb170">high</span>, '
-                '<span style="color:#f5a524">medium</span>, <span style="color:#e5484d">low</span>.',
+                '<span class="chip assume"><small>from the profile</small>Assumption</span> '
+                '<span class="chip derived"><small>worked out</small>Result of another line</span>',
                 unsafe_allow_html=True)
     st.caption("Each stage's limit is worked out below. The smallest one is the bottleneck, and the whole mine "
                "runs at that pace.")
@@ -397,7 +391,20 @@ def fix_buttons(base, overrides: dict[str, float], levers):
                   on_click=_move, args=(lever.label, lever.path, f.new))
 
 
+def _trip(profile) -> str:
+    # One trip inside the stopes lasts until the player buys another truck.
+    return f"{_rn()}:{get_param(profile, TRUCKS).value:.0f}"
+
+
+def _look_inside(trip: str):
+    st.session_state.setdefault("looked", set()).add(trip)
+    st.session_state["open_inside"] = st.session_state.get("open_inside", 0) + 1
+
+
 def hint(base, overrides, r):
+    if r.bottleneck == "stoping":
+        st.markdown("Look inside the stopes and compare the two bars at the top. Fix whichever is shorter.")
+        return
     best = best_fix(base, overrides, r)
     if best is None:
         st.markdown("Both fixes here are maxed out. Try another stage.")
@@ -427,7 +434,15 @@ def game_panel(base, profile, r, overrides: dict[str, float], last: dict | None,
             lines.append(win_line(moves_to_win(base, moves)))
         lines.append(limit_line(r, before))
         st.markdown("\n\n".join(lines))
-        fix_buttons(base, overrides, fixes_for(limit(r)))
+        stuck = r.bottleneck == "stoping"
+        trip = _trip(profile)
+        looked = trip in st.session_state.get("looked", set())
+        if stuck:
+            st.button("🔍 Look inside the stopes" if not looked else "🔍 Look inside again", key="look_inside",
+                      type="secondary" if looked else "primary", width="stretch", on_click=_look_inside, args=(trip,))
+        # The fixes for stoping show up once the player has been in to see the problem.
+        if not stuck or looked:
+            fix_buttons(base, overrides, panel_fixes(r))
         with st.expander("Fix another stage", key=f"other_stages_{_rn()}"):
             fix_buttons(base, overrides, other_fixes(r))
         with st.container(horizontal=True, key="game_row"):
@@ -502,7 +517,8 @@ def main():
             event = {"n": last["n"], "path": last["path"],
                      "steps": get_param(profile, last["path"]).value
                      - get_param(apply_overrides(base, last["before"]), last["path"]).value}
-        st.iframe(scene_html(profile, r, reset=_rn(), event=event), height="content")
+        st.iframe(scene_html(profile, r, reset=_rn(), event=event, quiz=True,
+                             open_inside=st.session_state.get("open_inside", 0)), height="content")
 
     hud(base, profile, r, last, extra)
     with st.expander("📋 Every fix, ranked by what it earns", key=f"all_options_{_rn()}"):

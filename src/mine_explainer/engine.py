@@ -40,6 +40,9 @@ class Mucking:
     cycle_days: float
     limited_by: str
     stopes_working: float
+    # The two halves of stoping, in tonnes of ore a day. The smaller one is the stage's limit.
+    loader_cap_t: float = 0.0
+    cycle_cap_t: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -240,6 +243,8 @@ def run(profile: MineProfile) -> Results:
         days=muck_days,
         cycle_days=other_days + muck_days,
         limited_by=limited_by,
+        loader_cap_t=ore_loader_cap,
+        cycle_cap_t=cycle_cap,
         # Each stope gives up its ore once per cycle, so the ore the mine actually uses sets how many
         # stopes it keeps busy. The rest wait on whatever stage is holding the mine back.
         stopes_working=(min(st.active_stopes.value, ore_milled * (other_days + muck_days) / stope_t)

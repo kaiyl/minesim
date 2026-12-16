@@ -54,8 +54,8 @@ def fix(base: MineProfile, overrides: dict[str, float], lever: Lever) -> Fix | N
 # better" second. The other levers are still on the sliders and in the ranked table.
 CHOICES = {
     "hauling": [TRUCKS, "stages.hauling.payload_fill"],
-    "loaders": ["stages.loading.loader_count", "time.shift_change_hours"],
-    "stopes": ["stages.stoping.active_stopes", "stages.stoping.cure_days"],
+    "loaders": ["stages.loading.loader_count", "stages.stoping.cure_days"],
+    "stopes": ["stages.stoping.cure_days", "stages.loading.loader_count"],
     "development": ["stages.development.rate_m_per_day"],
     "hoisting": ["stages.hoisting.rated_tph", "stages.hoisting.availability"],
     "milling": ["stages.milling.rated_tph", "stages.milling.recovery"],
@@ -65,6 +65,12 @@ CHOICES = {
 def fixes_for(limit: str) -> list[Lever]:
     by_path = {lever.path: lever for lever in LEVERS}
     return [by_path[path] for path in CHOICES[limit]]
+
+
+def panel_fixes(r: Results) -> list[Lever]:
+    """The buttons for the current limit. Inside stoping they keep one order whichever is the answer, so the
+    order doesn't give it away."""
+    return fixes_for("loaders" if r.bottleneck == "stoping" else limit(r))
 
 
 def other_fixes(r: Results) -> list[Lever]:
@@ -100,7 +106,13 @@ LIMITS = {
 
 
 def limit_line(r: Results, before: Results | None = None) -> str:
-    """What holds the mine back now. Given the mine before the last move, it says whether that moved."""
+    """What holds the mine back now. Given the mine before the last move, it says whether that moved.
+    For stoping it doesn't say why. Finding that out is what the Inside the stopes view is for."""
+    if r.bottleneck == "stoping":
+        if before is not None and before.bottleneck == "stoping":
+            return "**Stoping is still the bottleneck.** It might not be the same problem as last time."
+        now = "Stoping" if before is None else "Now stoping"
+        return f"**{now} is the bottleneck.** Is it the loaders, or is the paste taking too long to set?"
     need, stage, why = LIMITS[limit(r)]
     if before is None:
         return f"**{stage} is the bottleneck. {need}** {why}"

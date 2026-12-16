@@ -48,7 +48,8 @@ def _stope(y1: float, y2: float, half: int) -> str:
 WAITING_ON = {"development": "new tunnels", "hauling": "trucks", "hoisting": "the hoist", "milling": "the mill"}
 
 
-def _stoping_area(active: int, busy: float, bottleneck: str = "", loaders_short: bool = False) -> str:
+def _stoping_area(active: int, busy: float, bottleneck: str = "", loaders_short: bool = False,
+                  quiz: bool = False) -> str:
     rows = [(330, 400), (420, 490), (510, 580)]
     out = []
     for y1, y2 in rows:
@@ -62,6 +63,8 @@ def _stoping_area(active: int, busy: float, bottleneck: str = "", loaders_short:
         noun = "stope" if round(busy) == 1 else "stopes"
         label = f"{busy:.0f} {noun} working, {waiting} waiting on {WAITING_ON[bottleneck]}"
         w = round(6.2 * len(label)) + 24
+    elif bottleneck == "stoping" and quiz:
+        label, w = "Something in here is slowing you down", 250
     elif bottleneck == "stoping" and loaders_short:
         # Too few loaders keep every stope open longer, since its broken ore sits until a loader gets to it.
         label, w = f"{active} stopes open, ore waiting on loaders", 245
@@ -693,6 +696,7 @@ PAGE = Template("""
             box-shadow: 0 2px 10px rgba(20,30,50,0.12); }
     .note { font-size: 10.5px; padding: 4px 8px; white-space: normal; max-width: 72%; text-align: center; }
     .sv-panel, .sv-clock { position: static; width: auto; max-height: none; margin: 6px 8px; }
+    .sv-why { max-width: none !important; margin: 6px 8px !important; }
     .sv-crow { flex-wrap: wrap; gap: 6px; }
     #sv-day { min-width: 0; }
   }
@@ -1151,6 +1155,12 @@ PAGE = Template("""
       dayTick();
     }
   } catch (e) { sessionStorage.removeItem(KEY); }
+  // "Look inside the stopes" in the game panel switches to that view, once per press.
+  if (DATA.openInside && sessionStorage.getItem(KEY + "-open") !== String(DATA.openInside)) {
+    sessionStorage.setItem(KEY + "-open", String(DATA.openInside));
+    switchView("stopeView");
+    try { window.frameElement.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) {}
+  }
   // A fix just made pops up once, where it lands in the mine. Moving a slider redraws the frame, so
   // remember which fix was shown.
   if (DATA.event && sessionStorage.getItem(KEY + "-fix") !== String(DATA.event.n)) {
@@ -1354,7 +1364,8 @@ def _t(x: float) -> str:
     return f"{x:,.0f} t/day"
 
 
-def scene_html(profile: MineProfile, r: Results, reset: int = 0, event: dict | None = None) -> str:
+def scene_html(profile: MineProfile, r: Results, reset: int = 0, event: dict | None = None,
+               quiz: bool = False, open_inside: int = 0) -> str:
     s = profile.stages
     by_key = {st.key: st for st in r.stages}
     m = r.mucking
@@ -1449,7 +1460,7 @@ def scene_html(profile: MineProfile, r: Results, reset: int = 0, event: dict | N
         trucks=_trucks(plan, haul_s, s.hauling.payload_fill.value, trucks),
         stopes=_stoping_area(int(s.stoping.active_stopes.value),
                              r.mucking.stopes_working, r.bottleneck,
-                             r.mucking.limited_by == "loaders"),
+                             r.mucking.limited_by == "loaders", quiz=quiz),
         bx=bx, by=by,
         hoist_anim=(f'<animate attributeName="y" values="300;55;300" dur="{speed("hoisting", 6.0)}s" '
                     'repeatCount="indefinite"/>') if flowing else "",
@@ -1468,7 +1479,7 @@ def scene_html(profile: MineProfile, r: Results, reset: int = 0, event: dict | N
         stopetag='<span class="tabtag"></span>' if r.bottleneck == "stoping" else "", stopedata=json.dumps(stope_data),
         data=json.dumps({"stages": stages, "bottleneck": r.bottleneck, "day": _day(profile),
                          "tips": _tips(profile, r, down), "devSeconds": DEV_SECONDS,
-                         "notes": _notes(profile, r, down), "event": _fix_note(event),
+                         "notes": _notes(profile, r, down), "event": _fix_note(event), "openInside": open_inside,
                          "gold": {"ozDay": r.oz_recovered_per_day, "price": profile.market.gold_price_per_oz.value}}),
         order=json.dumps(ORDER),
     )

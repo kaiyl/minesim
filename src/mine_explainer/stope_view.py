@@ -478,6 +478,27 @@ def _playbar(total: float, starts: list[float]) -> str:
 </div>"""
 
 
+def _why(profile: MineProfile, base: Results) -> str:
+    # The two things that can hold stoping back, side by side, so a player can read off which to fix.
+    m = base.mucking
+    top = max(m.loader_cap_t, m.cycle_cap_t) or 1
+    cure = profile.stages.stoping.cure_days.value
+
+    def bar(label: str, detail: str, t: float, color: str) -> str:
+        return (f'<div style="margin-top:6px"><div style="display:flex;justify-content:space-between;gap:8px;'
+                f'font-size:12px;color:#1b2a3a"><span><b>{label}</b> <span style="color:#6b7785">{detail}</span></span>'
+                f'<b>{t:,.0f} t a day</b></div><div style="height:9px;background:#eef1f4;border-radius:5px">'
+                f'<div style="height:9px;width:{t / top:.1%};background:{color};border-radius:5px"></div></div></div>')
+
+    return ('<div class="sv-why" style="margin:48px 0 4px 2.5%;max-width:61%;background:#fff;border:1px solid #e3d9b3;'
+            'border-radius:12px;padding:10px 14px;box-shadow:0 2px 10px rgba(20,30,50,0.10)">'
+            '<div style="font-size:13px;font-weight:700;color:#1b2a3a">What can the stopes get through in a day?'
+            ' <span style="font-weight:400;color:#6b7785">The shorter bar is what\'s holding them back.</span></div>'
+            + bar("&#128668; Loaders", f"{m.loaders:.0f} digging", m.loader_cap_t, "#e0a800")
+            + bar("&#9203; Paste", f"each stope waits {cure:.0f} days for it to set", m.cycle_cap_t, "#7d8a97")
+            + '</div>')
+
+
 def stope_view(profile: MineProfile, base: Results) -> tuple[str, dict]:
     if base.ore_mined_t <= 0:
         label = next(s.label for s in base.stages if s.key == base.bottleneck)
@@ -496,7 +517,7 @@ def stope_view(profile: MineProfile, base: Results) -> tuple[str, dict]:
     m = base.mucking
     crews = max(1, math.ceil(m.loaders - m.on_development - 1e-9))
     turns = loader_turns(blocks, ph, crews)
-    html = (_svg(profile, ph, lay, blocks, waits, total, loop, turns) + _playbar(total, sorted(b.start for b in blocks)) + _panel(profile, base, p))
+    html = (_why(profile, base) + _svg(profile, ph, lay, blocks, waits, total, loop, turns) + _playbar(total, sorted(b.start for b in blocks)) + _panel(profile, base, p))
     data = {
         # row, col, x, y, width, start day, day its tunnel arrives, primary, blast rounds
         "blocks": [[b.row, b.col, round(lay.x(b.col), 1), ROW_Y[b.row], round(lay.cell_w, 1),
