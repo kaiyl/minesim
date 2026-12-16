@@ -94,7 +94,7 @@ def test_whole_mine_leaves_the_stope_cycle_to_the_stope_tab():
     profile = full_mine()
     html = scene_html(profile, run(profile))
     mine = html[html.index('id="mineView"'):html.index('id="stopeView"')]
-    assert "Look inside the stopes" not in mine
+    assert '<g data-goto="stopeView"' in mine and "Look inside the stopes" in mine
     assert 'data-goto="stopeView">Look inside the stopes' in html
     for step in ("Laser scan", "Pumping paste", "Overbreak"):
         assert step not in mine

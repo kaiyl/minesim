@@ -48,8 +48,7 @@ def _stope(y1: float, y2: float, half: int) -> str:
 WAITING_ON = {"development": "new tunnels", "hauling": "trucks", "hoisting": "the hoist", "milling": "the mill"}
 
 
-def _stoping_area(active: int, busy: float, bottleneck: str = "", loaders_short: bool = False,
-                  quiz: bool = False) -> str:
+def _stoping_area(active: int, busy: float, bottleneck: str = "", loaders_short: bool = False) -> str:
     rows = [(330, 400), (420, 490), (510, 580)]
     out = []
     for y1, y2 in rows:
@@ -63,15 +62,14 @@ def _stoping_area(active: int, busy: float, bottleneck: str = "", loaders_short:
         noun = "stope" if round(busy) == 1 else "stopes"
         label = f"{busy:.0f} {noun} working, {waiting} waiting on {WAITING_ON[bottleneck]}"
         w = round(6.2 * len(label)) + 24
-    elif bottleneck == "stoping" and quiz:
-        label, w = "Something in here is slowing you down", 250
     elif bottleneck == "stoping" and loaders_short:
         # Too few loaders keep every stope open longer, since its broken ore sits until a loader gets to it.
         label, w = f"{active} stopes open, ore waiting on loaders", 245
     out.append(f"""
-    <g>
-      <rect x="{695 - w / 2:.0f}" y="341" width="{w}" height="28" rx="8" fill="#fff" stroke="#c9b98a" filter="url(#shadow)"/>
+    <g data-goto="stopeView" style="cursor:pointer">
+      <rect x="{695 - w / 2:.0f}" y="341" width="{w}" height="44" rx="8" fill="#fff" stroke="#c9b98a" filter="url(#shadow)"/>
       <text x="695" y="359" class="lbl" style="font-size:12px;font-weight:700;fill:#1b2a3a">{label}</text>
+      <text x="695" y="376" class="lbl" style="font-size:11px;font-weight:600;fill:#2f80ed">Look inside the stopes &#8250;</text>
     </g>""")
     return "\n".join(out)
 
@@ -1155,12 +1153,6 @@ PAGE = Template("""
       dayTick();
     }
   } catch (e) { sessionStorage.removeItem(KEY); }
-  // "Look inside the stopes" in the game panel switches to that view, once per press.
-  if (DATA.openInside && sessionStorage.getItem(KEY + "-open") !== String(DATA.openInside)) {
-    sessionStorage.setItem(KEY + "-open", String(DATA.openInside));
-    switchView("stopeView");
-    try { window.frameElement.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) {}
-  }
   // A fix just made pops up once, where it lands in the mine. Moving a slider redraws the frame, so
   // remember which fix was shown.
   if (DATA.event && sessionStorage.getItem(KEY + "-fix") !== String(DATA.event.n)) {
@@ -1364,8 +1356,7 @@ def _t(x: float) -> str:
     return f"{x:,.0f} t/day"
 
 
-def scene_html(profile: MineProfile, r: Results, reset: int = 0, event: dict | None = None,
-               quiz: bool = False, open_inside: int = 0) -> str:
+def scene_html(profile: MineProfile, r: Results, reset: int = 0, event: dict | None = None) -> str:
     s = profile.stages
     by_key = {st.key: st for st in r.stages}
     m = r.mucking
@@ -1426,7 +1417,8 @@ def scene_html(profile: MineProfile, r: Results, reset: int = 0, event: dict | N
         return f"{base / max(by_key[key].utilization, 0.2):.2f}"
 
     haul_s = haul_seconds(s.hauling.cycle_min.value)
-    per_min = haul_s / s.hauling.cycle_min.value
+    # A haul shorter than 20 minutes still animates like a 20 minute one, or the loaders would crawl next to it.
+    per_min = haul_s / max(s.hauling.cycle_min.value, 20.0)
     n = max(1, passes)
     pass_s = max(LOAD_PASS_MIN * per_min, MIN_PASS_S)
     loader_trip = s.loading.cycle_min.value * per_min
@@ -1460,7 +1452,7 @@ def scene_html(profile: MineProfile, r: Results, reset: int = 0, event: dict | N
         trucks=_trucks(plan, haul_s, s.hauling.payload_fill.value, trucks),
         stopes=_stoping_area(int(s.stoping.active_stopes.value),
                              r.mucking.stopes_working, r.bottleneck,
-                             r.mucking.limited_by == "loaders", quiz=quiz),
+                             r.mucking.limited_by == "loaders"),
         bx=bx, by=by,
         hoist_anim=(f'<animate attributeName="y" values="300;55;300" dur="{speed("hoisting", 6.0)}s" '
                     'repeatCount="indefinite"/>') if flowing else "",
@@ -1479,7 +1471,7 @@ def scene_html(profile: MineProfile, r: Results, reset: int = 0, event: dict | N
         stopetag='<span class="tabtag"></span>' if r.bottleneck == "stoping" else "", stopedata=json.dumps(stope_data),
         data=json.dumps({"stages": stages, "bottleneck": r.bottleneck, "day": _day(profile),
                          "tips": _tips(profile, r, down), "devSeconds": DEV_SECONDS,
-                         "notes": _notes(profile, r, down), "event": _fix_note(event), "openInside": open_inside,
+                         "notes": _notes(profile, r, down), "event": _fix_note(event), 
                          "gold": {"ozDay": r.oz_recovered_per_day, "price": profile.market.gold_price_per_oz.value}}),
         order=json.dumps(ORDER),
     )

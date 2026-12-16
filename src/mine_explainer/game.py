@@ -54,8 +54,8 @@ def fix(base: MineProfile, overrides: dict[str, float], lever: Lever) -> Fix | N
 # better" second. The other levers are still on the sliders and in the ranked table.
 CHOICES = {
     "hauling": [TRUCKS, "stages.hauling.payload_fill"],
-    "loaders": ["stages.loading.loader_count", "stages.stoping.cure_days"],
-    "stopes": ["stages.stoping.cure_days", "stages.loading.loader_count"],
+    "loaders": ["stages.loading.loader_count", "time.shift_change_hours"],
+    "stopes": ["stages.stoping.active_stopes", "stages.stoping.cure_days"],
     "development": ["stages.development.rate_m_per_day"],
     "hoisting": ["stages.hoisting.rated_tph", "stages.hoisting.availability"],
     "milling": ["stages.milling.rated_tph", "stages.milling.recovery"],
@@ -65,12 +65,6 @@ CHOICES = {
 def fixes_for(limit: str) -> list[Lever]:
     by_path = {lever.path: lever for lever in LEVERS}
     return [by_path[path] for path in CHOICES[limit]]
-
-
-def panel_fixes(r: Results) -> list[Lever]:
-    """The buttons for the current limit. Inside stoping they keep one order whichever is the answer, so the
-    order doesn't give it away."""
-    return fixes_for("loaders" if r.bottleneck == "stoping" else limit(r))
 
 
 def other_fixes(r: Results) -> list[Lever]:
@@ -95,30 +89,27 @@ def limit(r: Results) -> str:
     return r.bottleneck
 
 
+# What each limit says when it first turns up, and what it says if the last move didn't clear it.
 LIMITS = {
-    "development": ("You need faster tunneling.", "Development", "Crews can't open up new stopes fast enough."),
-    "stopes": ("You need more stopes.", "Stoping", "Every stope the plan allows is already being mined."),
-    "loaders": ("You need more loaders.", "Stoping", "Blasted ore sits in the stopes until a loader gets to it."),
-    "hauling": ("You need more trucks.", "Hauling", "Broken ore waits at the stopes for a ride to the shaft."),
-    "hoisting": ("You need a faster hoist.", "Hoisting", "Ore queues at the bottom of the shaft."),
-    "milling": ("You need a bigger mill.", "Milling", "It's grinding all the ore it can."),
+    "development": ("You're running out of places to mine. Dig those tunnels faster.",
+                    "Still short on places to mine. Keep digging."),
+    "stopes": ("The crews need somewhere to work. Open up another stope.",
+               "Still tight on stopes. Open one more."),
+    "loaders": ("Ore's piling up in the stopes. Get another loader in there.",
+                "The pile's still growing. One more loader."),
+    "hauling": ("The trucks can't keep up. Send down another.",
+                "Closer, but there's still ore waiting for a ride."),
+    "hoisting": ("Now it's all stuck at the bottom of the shaft. Speed up that hoist.",
+                 "Still backed up at the shaft. Give the hoist some more."),
+    "milling": ("The mill's full. Time for a bigger one.",
+                "The mill still can't take it all. Go bigger."),
 }
 
 
 def limit_line(r: Results, before: Results | None = None) -> str:
-    """What holds the mine back now. Given the mine before the last move, it says whether that moved.
-    For stoping it doesn't say why. Finding that out is what the Inside the stopes view is for."""
-    if r.bottleneck == "stoping":
-        if before is not None and before.bottleneck == "stoping":
-            return "**Stoping is still the bottleneck.** It might not be the same problem as last time."
-        now = "Stoping" if before is None else "Now stoping"
-        return f"**{now} is the bottleneck.** Is it the loaders, or is the paste taking too long to set?"
-    need, stage, why = LIMITS[limit(r)]
-    if before is None:
-        return f"**{stage} is the bottleneck. {need}** {why}"
-    if limit(before) == limit(r):
-        return f"**{stage} is still the bottleneck. {need}** {why}"
-    return f"**Now {stage.lower()} is the bottleneck. {need}** {why}"
+    """What holds the mine back now. Given the mine before the last move, it says whether that moved."""
+    first, again = LIMITS[limit(r)]
+    return f"**{again if before is not None and limit(before) == limit(r) else first}**"
 
 
 # The win, in ounces of gold a day. It's about what this mine makes once its mill is full, and it stays put

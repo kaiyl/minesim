@@ -115,9 +115,9 @@ stages:
       - 36
       note: Stopes in rotation at any time, each somewhere in its cycle.
     stope_tonnes:
-      value: 23500
+      value: 28500
       unit: t
-      source: 'Demo baseline: large, so a handful of stopes can feed the mill. Peer mine NI 43-101 reports show average stopes of roughly 8,000 to 12,000 t. Set so the game sends the player into the stopes twice, with both loaders and paste to fix'
+      source: 'Demo baseline: large, so a handful of stopes can feed the mill. Peer mine NI 43-101 reports show average stopes of roughly 8,000 to 12,000 t'
       confidence: medium
       range:
       - 5000
@@ -149,9 +149,9 @@ stages:
       - 2
       - 20
     cure_days:
-      value: 17
+      value: 14
       unit: days
-      source: 'Demo baseline: a slow paste mix, so curing is one of the things to fix. Set so the game sends the player into the stopes twice, with both loaders and paste to fix'
+      source: 'Judgment: paste is commonly left 14 to 28 days. Neither report gives a site figure'
       confidence: low
       range:
       - 3
@@ -181,9 +181,9 @@ stages:
     - Fleet management system
     - SAP PM
     loader_count:
-      value: 5
+      value: 8
       unit: loaders
-      source: 'Demo baseline: peer mine NI 43-101 reports run about one loader per 600 to 700 t/d of production. Set so the game sends the player into the stopes twice, with both loaders and paste to fix'
+      source: 'Demo baseline: peer mine NI 43-101 reports run about one loader per 600 to 700 t/d of production. Set so that fixing the bottleneck goes through each stage once, in order'
       confidence: medium
       range:
       - 1
@@ -265,13 +265,13 @@ stages:
       - 1.1
       note: Above 1.0 means overloading, which risks very expensive failures.
     cycle_min:
-      value: 20
+      value: 10
       unit: min
-      source: 'Demo baseline: a short haul from the stopes to the shaft. Peer mine fleets moving 500 to 600
-        t/d per truck imply about an hour on long ramp hauls'
+      source: 'Demo baseline: a very short haul from the stopes to the shaft, so two trucks can get the game
+        going. Peer mine fleets moving 500 to 600 t/d per truck imply about an hour on long ramp hauls'
       confidence: low
       range:
-      - 15
+      - 5
       - 90
     availability:
       value: 0.85

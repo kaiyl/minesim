@@ -12,7 +12,7 @@ The mine opens with no trucks, so the ore it blasts has nowhere to go. Deploy yo
 
 ## What's in it
 
-- **The game.** Start with no trucks and get to 880 ounces of gold a day. The panel beside the mine says what holds it back and lists the fixes for that stage, each with what it costs to run a year. A move that misses the red says it added no gold. Undo takes a move back, and the hint names the next fix to make. When stoping is the bottleneck, you have to look inside the stopes to work out why. Every dial is also a slider in the sidebar, for bigger changes.
+- **The game.** Start with no trucks and get to 880 ounces of gold a day. The panel beside the mine says what holds it back and lists the fixes for that stage, each with what it costs to run a year. A move that misses the red says it added no gold. Undo takes a move back, and the hint names the next fix to make. Every dial is also a slider in the sidebar, for bigger changes.
 - **Whole mine.** An animated cross-section with trucks, the shaft and the mill. Hover anything for a plain explanation. A day clock shows shift changes, meal breaks and blasting, when the machines stop.
 - **Inside the stopes.** Each stope's life: drill, blast, muck, scan, fill and cure. Click any block to see a close-up and follow it through its cycle.
 - **Every fix, ranked.** Every lever ranked by money per year after a rough cost of making the change, and which stage becomes the bottleneck next.

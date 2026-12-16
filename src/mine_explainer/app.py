@@ -25,15 +25,16 @@ from mine_explainer.game import (
     TRUCKS,
     best_fix,
     fix,
+    fixes_for,
     goal_line,
     goal_share,
     intro,
+    limit,
     limit_line,
     move_line,
     moves_to_win,
     other_fixes,
     outcome,
-    panel_fixes,
     win_line,
     won,
 )
@@ -391,20 +392,7 @@ def fix_buttons(base, overrides: dict[str, float], levers):
                   on_click=_move, args=(lever.label, lever.path, f.new))
 
 
-def _trip(profile) -> str:
-    # One trip inside the stopes lasts until the player buys another truck.
-    return f"{_rn()}:{get_param(profile, TRUCKS).value:.0f}"
-
-
-def _look_inside(trip: str):
-    st.session_state.setdefault("looked", set()).add(trip)
-    st.session_state["open_inside"] = st.session_state.get("open_inside", 0) + 1
-
-
 def hint(base, overrides, r):
-    if r.bottleneck == "stoping":
-        st.markdown("Look inside the stopes and compare the two bars at the top. Fix whichever is shorter.")
-        return
     best = best_fix(base, overrides, r)
     if best is None:
         st.markdown("Both fixes here are maxed out. Try another stage.")
@@ -434,15 +422,7 @@ def game_panel(base, profile, r, overrides: dict[str, float], last: dict | None,
             lines.append(win_line(moves_to_win(base, moves)))
         lines.append(limit_line(r, before))
         st.markdown("\n\n".join(lines))
-        stuck = r.bottleneck == "stoping"
-        trip = _trip(profile)
-        looked = trip in st.session_state.get("looked", set())
-        # The fixes for stoping replace this button once the player has been in to see the problem.
-        if stuck and not looked:
-            st.button("🔍 Look inside the stopes", key="look_inside", type="primary", width="stretch",
-                      on_click=_look_inside, args=(trip,))
-        else:
-            fix_buttons(base, overrides, panel_fixes(r))
+        fix_buttons(base, overrides, fixes_for(limit(r)))
         with st.expander("Fix another stage", key=f"other_stages_{_rn()}"):
             fix_buttons(base, overrides, other_fixes(r))
         with st.container(horizontal=True, key="game_row"):
@@ -517,8 +497,7 @@ def main():
             event = {"n": last["n"], "path": last["path"],
                      "steps": get_param(profile, last["path"]).value
                      - get_param(apply_overrides(base, last["before"]), last["path"]).value}
-        st.iframe(scene_html(profile, r, reset=_rn(), event=event, quiz=True,
-                             open_inside=st.session_state.get("open_inside", 0)), height="content")
+        st.iframe(scene_html(profile, r, reset=_rn(), event=event), height="content")
 
     hud(base, profile, r, last, extra)
     with st.expander("📋 Every fix, ranked by what it earns", key=f"all_options_{_rn()}"):
