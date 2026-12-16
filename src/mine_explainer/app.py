@@ -405,11 +405,11 @@ def hint(base, overrides, r):
     st.button("Do it", type="primary", key="do_hint", on_click=_move, args=(best.lever.label, best.lever.path, best.new))
 
 
-def game_panel(base, profile, r, overrides: dict[str, float], last: dict | None, extra: float):
+def game_panel(base, profile, r, overrides: dict[str, float], last: dict | None):
     """The game: how close the gold goal is, what the last move did, what holds the mine back, and the fixes."""
     moves = st.session_state.get("moves", [])
     with st.container(border=True, key="advisor"):
-        st.progress(goal_share(r), text=f"{goal_line(r)} · {money(r.margin_per_year - extra)} margin")
+        st.progress(goal_share(r), text=f"{goal_line(r)}")
         if get_param(profile, TRUCKS).value == 0:
             st.markdown(intro())
             st.button("🚚 Deploy your first truck", type="primary", width="stretch", key="deploy",
@@ -436,7 +436,7 @@ def game_panel(base, profile, r, overrides: dict[str, float], last: dict | None,
 
 
 def hud(base, profile, r, last: dict | None, extra: float):
-    """The four numbers, each with its working in the ? help. After a move, they show what it changed."""
+    """The two numbers, each with its working in the ? help. After a move, they show what it changed."""
     b = run(apply_overrides(base, last["before"])) if last else None
     b_extra = change_cost(base, last["before"]) if last else 0.0
 
@@ -445,26 +445,16 @@ def hud(base, profile, r, last: dict | None, extra: float):
             return None
         return ("+" if now > then else "-") + fn(abs(now - then))
 
-    k = st.columns(4)
-    margin = r.margin_per_year - extra
+    k = st.columns(2)
     cost_oz = r.cost_per_oz + extra / r.oz_per_year if r.oz_per_year else 0
     b_cost_oz = b.cost_per_oz + b_extra / b.oz_per_year if b and b.oz_per_year else None
     tip = {key: "\n\n".join(steps) for key, steps in explain(profile, r, extra).items()}
-    k[0].metric("Gold per year", ounces(r.oz_per_year), border=True, help=tip["gold"],
-                delta=delta(r.oz_per_year, b.oz_per_year if b else None, ounces))
+    moved = b is not None and r.bottleneck != b.bottleneck
+    k[0].metric("Bottleneck", r.bottleneck.title(), border=True, help=tip["bottleneck"],
+                delta=f"was {b.bottleneck.title()}" if moved else None, delta_color="off")
     k[1].metric("Cost per ounce", money(cost_oz) if r.oz_recovered_per_day else "No gold", border=True,
                 help=tip["cost"], delta=delta(cost_oz, b_cost_oz, money) if r.oz_per_year else None,
                 delta_color="inverse")
-    k[2].metric("Margin per year", money(margin), border=True, help=tip["margin"],
-                delta=delta(margin, b.margin_per_year - b_extra if b else None, money))
-    moved = b is not None and r.bottleneck != b.bottleneck
-    k[3].metric("Bottleneck", r.bottleneck.title(), border=True, help=tip["bottleneck"],
-                delta=f"was {b.bottleneck.title()}" if moved else None, delta_color="off")
-    if abs(extra) > 1:
-        what = "the equipment, crews and upgrades you added" if extra > 0 else "what you took away (a saving)"
-        st.caption(f"Cost and margin include about **{money(abs(extra))} a year** for {what}, using the rough "
-                   "lever costs in The math › Money. Big changes would also need capital, ventilation, power and "
-                   "permits that this model leaves out.")
 
 
 def main():
@@ -493,7 +483,7 @@ def main():
     # On a phone the columns stack, so the mine comes first and the fixes sit under it.
     scene, panel = st.columns([7, 3])
     with panel:
-        game_panel(base, profile, r, overrides, last, extra)
+        game_panel(base, profile, r, overrides, last)
     with scene:
         event = None
         if last:
