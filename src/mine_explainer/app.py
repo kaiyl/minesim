@@ -387,6 +387,9 @@ def fix_buttons(base, overrides: dict[str, float], levers):
             st.button(label, key=key, disabled=True, width="stretch", help="Already as far as this mine allows.")
             continue
         unit = get_param(base, lever.path).unit
+        if lever.path == "stages.milling.recovery":
+            # "More gold" means nothing without where it is now and where it goes.
+            label += f" ({f.old:.0%} → {f.new:.0%})"
         st.button(f"{label} · {money(f.cost_per_year)} a year", key=key, width="stretch",
                   help=f"{LABELS[lever.path]}: {fmt(f.old, unit)} → {fmt(f.new, unit)}.",
                   on_click=_move, args=(lever.label, lever.path, f.new))

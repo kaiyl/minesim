@@ -1278,7 +1278,7 @@ def _tips(profile: MineProfile, r: Results, down: int) -> list[list[str]]:
     trucks = int(s.hauling.truck_count.value)
     return [
         [".truck", f"Haul truck: {s.hauling.payload_rated_t.value:.0f} t rated, loaded to "
-                   f"{s.hauling.payload_fill.value:.0%}. A round trip takes about {s.hauling.cycle_min.value:.0f} min, "
+                   f"{s.hauling.payload_fill.value:.0%}. A round trip takes about {s.hauling.cycle_min.value:g} min, "
                    f"and it gets longer every year as the mine goes deeper."],
         [".truck-parked", "Truck waiting its turn at the loader."],
         ["[data-show=hauling]", f"Workshop: {down} of {trucks} trucks are out for repairs or service at any "

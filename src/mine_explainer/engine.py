@@ -119,7 +119,7 @@ LEVERS = [
     Lever("Raise hoist uptime 3 points", "stages.hoisting.availability", lambda v: min(v + 0.03, 0.98)),
     Lever("Raise mill rate 10%", "stages.milling.rated_tph", lambda v: _up(v * 1.1, 10)),
     Lever("Raise mill uptime 3 points", "stages.milling.availability", lambda v: min(v + 0.03, 0.98)),
-    Lever("Recover 1 point more gold", "stages.milling.recovery", lambda v: min(v + 0.01, 0.97)),
+    Lever("Get more gold out of the rock", "stages.milling.recovery", lambda v: min(v + 0.01, 0.97)),
     Lever("Cut waste rock mixed in by 3 points", "stages.stoping.dilution", lambda v: max(v - 0.03, 0.05)),
     Lever("Mine one more stope at once", "stages.stoping.active_stopes", lambda v: v + 1),
     Lever("Drive tunnels 10% faster", "stages.development.rate_m_per_day", lambda v: _up(v * 1.1)),

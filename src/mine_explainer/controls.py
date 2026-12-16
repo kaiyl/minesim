@@ -13,7 +13,7 @@ CONTROLS = [
     ]),
     ("Hauling", ["hauling"], [
         ("stages.hauling.truck_count", "Trucks", "int", 1),
-        ("stages.hauling.cycle_min", "Truck round trip (min)", "int", 1),
+        ("stages.hauling.cycle_min", "Truck round trip (min)", "float", 0.5),
         ("stages.hauling.payload_fill", "How full trucks are loaded", "pct", 1),
         ("stages.hauling.availability", "Truck uptime", "pct", 1),
     ]),

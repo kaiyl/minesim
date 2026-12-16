@@ -109,12 +109,14 @@ LIMITS = {
 def limit_line(r: Results, before: Results | None = None) -> str:
     """What holds the mine back now. Given the mine before the last move, it says whether that moved."""
     first, again = LIMITS[limit(r)]
+    if limit(r) == "hauling" and before is not None and limit(before) != "hauling":
+        return "**That sped things up, and now the trucks are behind again. One more truck.**"
     return f"**{again if before is not None and limit(before) == limit(r) else first}**"
 
 
-# The win, in ounces of gold a day. It's about what this mine makes once its mill is full, and it stays put
-# while you play, so richer ore or better recovery can get you there a little before the mill fills.
-GOAL_OZ = 880
+# The win, in ounces of gold a day. It's a little more than this mine's mill can make as built, so the last
+# move is a bigger mill. It stays put while you play.
+GOAL_OZ = 920
 
 
 def oz_a_day(r: Results) -> int:

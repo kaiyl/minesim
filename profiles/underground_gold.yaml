@@ -265,7 +265,7 @@ stages:
       - 1.1
       note: Above 1.0 means overloading, which risks very expensive failures.
     cycle_min:
-      value: 10
+      value: 11.5
       unit: min
       source: 'Demo baseline: a very short haul from the stopes to the shaft, so two trucks can get the game
         going. Peer mine fleets moving 500 to 600 t/d per truck imply about an hour on long ramp hauls'

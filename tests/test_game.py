@@ -44,7 +44,7 @@ def test_a_new_mine_moves_no_ore_until_the_first_truck():
     assert limit(r) == "hauling" and oz_a_day(r) == 0 and not won(r)
     assert "no trucks" in intro()
     out = outcome(base, {}, {TRUCKS: 1})
-    assert "Gold is flowing, 480 oz a day" in move_line("Add one truck", out, first_truck=True)
+    assert "Gold is flowing, 417 oz a day" in move_line("Add one truck", out, first_truck=True)
 
 
 def test_every_fix_lands_on_a_value_its_slider_can_show():
@@ -95,20 +95,23 @@ def test_a_move_on_the_red_says_what_it_earns():
     base = load_profile(PROFILE)
     out = outcome(base, {TRUCKS: 1}, {TRUCKS: 2})
     assert out.net_per_year > 0
-    assert move_line("Add one truck", out).startswith("✅ **Add one truck.** +353 oz a day")
+    assert move_line("Add one truck", out).startswith("✅ **Add one truck.** +416 oz a day")
 
 
 def test_one_truck_is_a_start_and_not_the_win():
     r = run(apply_overrides(load_profile(PROFILE), {TRUCKS: 1}))
-    assert goal_line(r) == "**480 of 880 oz a day**" and not won(r)
-    assert abs(goal_share(r) - 480 / GOAL_OZ) < 1e-9
+    assert goal_line(r) == "**417 of 920 oz a day**" and not won(r)
+    assert abs(goal_share(r) - 417 / GOAL_OZ) < 1e-9
 
 
 def test_a_full_mill_only_wins_if_it_makes_enough_gold():
     base = load_profile(PROFILE)
-    full = {TRUCKS: 4, LOADERS: 9, TUNNELS: 43, HOIST: 350}
+    full = {TRUCKS: 3, LOADERS: 9, TUNNELS: 43, HOIST: 350, "stages.milling.rated_tph": 290}
     r = run(apply_overrides(base, full))
-    assert r.bottleneck == "milling" and won(r) and goal_line(r) == "**884 oz a day. Goal hit**"
+    assert won(r) and goal_line(r) == "**920 oz a day. Goal hit**"
+    # The mill as built fills up just short of the goal.
+    built = run(apply_overrides(base, {**full, "stages.milling.rated_tph": 260}))
+    assert built.bottleneck == "milling" and not won(built)
     # A mill turned right down is full straight away, which isn't an achievement.
     small = run(apply_overrides(base, {**full, "stages.milling.rated_tph": 130}))
     assert small.bottleneck == "milling" and not won(small)
@@ -118,7 +121,8 @@ def test_fixing_the_red_each_move_reaches_the_gold_goal():
     base = load_profile(PROFILE)
     # The count fix for each limit: the move a new player is most likely to make.
     first = {"hauling": TRUCKS, "loaders": LOADERS, "stopes": STOPES, "development": TUNNELS,
-             "hoisting": "stages.hoisting.rated_tph"}
+             "hoisting": HOIST, "milling": "stages.milling.rated_tph"}
+    full_game = {TRUCKS: 3, LOADERS: 9, TUNNELS: 43, HOIST: 350, "stages.milling.rated_tph": 290}
     overrides, gold, history, reds = {}, [], [], []
     for _ in range(60):
         r = run(apply_overrides(base, overrides))
@@ -134,16 +138,16 @@ def test_fixing_the_red_each_move_reaches_the_gold_goal():
     assert won(r)
     # The bar only ever goes up, and the game is long enough to teach the idea but not a chore.
     assert gold == sorted(gold)
-    # Each stage is the bottleneck once, in order. The starting values in the profile are tuned for this.
-    assert reds == ["hauling", "stoping", "development", "hoisting"]
-    assert len(history) == 5 == moves_to_win(base, history)
-    assert overrides == {TRUCKS: 2, LOADERS: 9, TUNNELS: 43, HOIST: 350}
+    # Hauling comes back once the loaders speed up, and the mill is last. The profile is tuned for this.
+    assert reds == ["hauling", "stoping", "hauling", "development", "hoisting", "milling"]
+    assert len(history) == 7 == moves_to_win(base, history)
+    assert overrides == full_game
     # Playing on doesn't change how long the win took.
-    assert moves_to_win(base, [*history, {"after": {**overrides, TRUCKS: 3}}]) == 5
-    assert moves_to_win(base, history[:4]) is None
+    assert moves_to_win(base, [*history, {"after": {**overrides, TRUCKS: 4}}]) == 7
+    assert moves_to_win(base, history[:6]) is None
 
 
-def test_following_the_hint_reaches_the_goal_without_bouncing_between_stages():
+def test_following_the_hint_reaches_the_goal():
     base = load_profile(PROFILE)
     overrides, reds = {TRUCKS: 1.0}, []
     for _ in range(30):
@@ -156,11 +160,11 @@ def test_following_the_hint_reaches_the_goal_without_bouncing_between_stages():
         assert f is not None, limit(r)
         overrides[f.lever.path] = f.new
     assert won(r)
-    assert len(reds) == len(set(reds)), reds
+    assert reds == ["hauling", "stoping", "hauling", "development", "hoisting", "milling"]
 
 
 def test_the_win_line_counts_the_moves():
-    assert "880 oz a day in 7 moves" in win_line(7)
+    assert "920 oz a day in 7 moves" in win_line(7)
     assert "moves" not in win_line(1) and "moves" not in win_line(None)
 
 

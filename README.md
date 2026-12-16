@@ -8,11 +8,11 @@ A mine-management sim and teaching tool: an interactive walkthrough of a fiction
 
 [![The whole-mine view: ore moves from the stopes, up the ramp by truck, up the shaft and into the mill. Hauling is red because it's the bottleneck.](docs/scene.png)](https://minesim.streamlit.app)
 
-The mine opens with no trucks, so the ore it blasts has nowhere to go. Deploy your first truck and gold starts to flow. From there the ore moves through five stages: development, stoping, hauling, hoisting and milling. Whichever stage can handle the least ore holds the whole mine back, and it shows up red. Fix it and the red moves to the next stage. Keep going until the mine makes 880 ounces of gold a day. Each move tells you what it was worth in gold and money, and you can open the working behind every number.
+The mine opens with no trucks, so the ore it blasts has nowhere to go. Deploy your first truck and gold starts to flow. From there the ore moves through five stages: development, stoping, hauling, hoisting and milling. Whichever stage can handle the least ore holds the whole mine back, and it shows up red. Fix it and the red moves to the next stage. Keep going until the mine makes 920 ounces of gold a day. Each move tells you what it was worth in gold and money, and you can open the working behind every number.
 
 ## What's in it
 
-- **The game.** Start with no trucks and get to 880 ounces of gold a day. The panel beside the mine says what holds it back and lists the fixes for that stage, each with what it costs to run a year. A move that misses the red says it added no gold. Undo takes a move back, and the hint names the next fix to make. Every dial is also a slider in the sidebar, for bigger changes.
+- **The game.** Start with no trucks and get to 920 ounces of gold a day. The panel beside the mine says what holds it back and lists the fixes for that stage, each with what it costs to run a year. A move that misses the red says it added no gold. Undo takes a move back, and the hint names the next fix to make. Every dial is also a slider in the sidebar, for bigger changes.
 - **Whole mine.** An animated cross-section with trucks, the shaft and the mill. Hover anything for a plain explanation. A day clock shows shift changes, meal breaks and blasting, when the machines stop.
 - **Inside the stopes.** Each stope's life: drill, blast, muck, scan, fill and cure. Click any block to see a close-up and follow it through its cycle.
 - **Every fix, ranked.** Every lever ranked by money per year after a rough cost of making the change, and which stage becomes the bottleneck next.
