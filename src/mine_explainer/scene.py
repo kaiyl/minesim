@@ -770,7 +770,8 @@ PAGE = Template("""
     if (narrow.matches) card.scrollIntoView({ block: "nearest", behavior: "smooth" });
   });
   show(DATA.bottleneck);
-  if (narrow.matches) card.style.display = "none";
+  // The mine opens with no card over it. A stage label, the tour or the arrows bring it up.
+  card.style.display = "none";
 
   const SV = $stopedata;
   const stopeSvg = document.querySelector("#stopeView svg.sv-grid");
