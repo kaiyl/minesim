@@ -90,23 +90,23 @@ def limit(r: Results) -> str:
 
 
 LIMITS = {
-    "development": ("Tunnels are", "Crews can't open up new stopes fast enough."),
-    "stopes": ("The stopes are", "Every stope the plan allows is already being mined."),
-    "loaders": ("Loaders are", "Blasted ore sits in the stopes until a loader gets to it."),
-    "hauling": ("Trucks are", "Broken ore waits at the stopes for a ride to the shaft."),
-    "hoisting": ("The hoist is", "Ore queues at the bottom of the shaft."),
-    "milling": ("The mill is", "It's grinding all the ore it can."),
+    "development": ("You need faster tunneling.", "Development", "Crews can't open up new stopes fast enough."),
+    "stopes": ("You need more stopes.", "Stoping", "Every stope the plan allows is already being mined."),
+    "loaders": ("You need more loaders.", "Stoping", "Blasted ore sits in the stopes until a loader gets to it."),
+    "hauling": ("You need more trucks.", "Hauling", "Broken ore waits at the stopes for a ride to the shaft."),
+    "hoisting": ("You need a faster hoist.", "Hoisting", "Ore queues at the bottom of the shaft."),
+    "milling": ("You need a bigger mill.", "Milling", "It's grinding all the ore it can."),
 }
 
 
 def limit_line(r: Results, before: Results | None = None) -> str:
     """What holds the mine back now. Given the mine before the last move, it says whether that moved."""
-    subject, why = LIMITS[limit(r)]
+    need, stage, why = LIMITS[limit(r)]
     if before is None:
-        return f"**{subject} the limit.** {why}"
+        return f"**{stage} is the bottleneck. {need}** {why}"
     if limit(before) == limit(r):
-        return f"**{subject} still the limit.** {why}"
-    return f"**Now {subject[0].lower()}{subject[1:]} the limit.** {why}"
+        return f"**{stage} is still the bottleneck. {need}** {why}"
+    return f"**Now {stage.lower()} is the bottleneck. {need}** {why}"
 
 
 # The win, in ounces of gold a day. It's about what this mine makes once its mill is full, and it stays put

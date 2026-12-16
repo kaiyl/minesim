@@ -72,9 +72,9 @@ def test_a_truck_costs_money_to_run():
 def test_the_limit_line_says_when_the_red_moves():
     base = load_profile(PROFILE)
     none, one, three, four = (run(apply_overrides(base, {TRUCKS: n})) for n in (0, 1, 3, 4))
-    assert limit_line(one) == "**Trucks are the limit.** Broken ore waits at the stopes for a ride to the shaft."
-    assert limit_line(one, before=none).startswith("**Trucks are still the limit.**")
-    assert limit_line(four, before=three).startswith("**Now loaders are the limit.**")
+    assert limit_line(one) == "**Hauling is the bottleneck. You need more trucks.** Broken ore waits at the stopes for a ride to the shaft."
+    assert limit_line(one, before=none).startswith("**Hauling is still the bottleneck. You need more trucks.**")
+    assert limit_line(four, before=three).startswith("**Now stoping is the bottleneck. You need more loaders.**")
 
 
 def test_a_move_off_the_red_adds_no_gold_and_says_what_it_costs():

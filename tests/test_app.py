@@ -19,12 +19,12 @@ def test_the_game_starts_with_the_first_truck_and_a_move_can_be_undone():
     assert at.get("progress")[0].value == 0
 
     at.button(key="deploy").click().run()
-    assert says(at, "Your first truck is hauling") and says(at, "Trucks are the limit")
+    assert says(at, "Your first truck is hauling") and says(at, "Hauling is the bottleneck")
     assert at.session_state[TRUCKS] == 1
     assert "240 of 880 oz a day" in at.get("progress")[0].proto.text
 
     at.button(key=f"fix_{TRUCKS}").click().run()
-    assert says(at, "Trucks are still the limit") and at.session_state[TRUCKS] == 2
+    assert says(at, "Hauling is still the bottleneck") and at.session_state[TRUCKS] == 2
 
     at.button(key="undo").click().run()
     assert says(at, "Your first truck is hauling") and at.session_state[TRUCKS] == 1
