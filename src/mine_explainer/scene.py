@@ -595,6 +595,11 @@ PAGE = Template("""
   svg.ov { position: absolute; left: 0; top: 0; pointer-events: none; }
   svg.ov .stage { pointer-events: auto; }
   .daybar { cursor: pointer; }
+  .daybar::before { content: ""; position: absolute; left: 0; right: 0; top: -8px; bottom: -8px; }
+  .daytip { position: absolute; top: 18px; display: none; width: 210px; box-sizing: border-box; background: #1b2a3a;
+            color: #fff; font-size: 11px; line-height: 1.4; padding: 6px 9px; border-radius: 8px; pointer-events: none;
+            z-index: 6; box-shadow: 0 3px 10px rgba(0,0,0,0.2); }
+  .daytip b { display: block; }
   .note { position: absolute; transform: translate(-50%, -100%); background: #1b2a3a; color: #fff;
           font-size: 12px; padding: 5px 10px; border-radius: 8px; white-space: nowrap; pointer-events: none;
           opacity: 0; transition: opacity 0.4s; box-shadow: 0 3px 10px rgba(0,0,0,0.2); z-index: 4; }
@@ -801,12 +806,41 @@ PAGE = Template("""
     '<button id="dayNext" title="Next stop">Next &#8250;</button><span class="sp">' +
     SPEEDS.map(([n, sec], i) => '<button data-sec="' + sec + '"' + (i === 1 ? ' class="on"' : '') + '>' + n + '</button>').join("") +
     '</span></div>';
-  clock.title = "Shows averages, not a minute-by-minute simulation.";
+  // Hovering the day bar says what that stretch of the day is.
+  const dayTip = document.createElement("div");
+  dayTip.className = "daytip";
+  const WHY = { change: "Crews travel underground and hand over. Machines sit idle.",
+                meal: "Crews stop to eat. Machines sit idle.",
+                blast: "Every face and stope that's ready fires at once. Everyone stays out until the air clears." };
+  const NAME = { change: "Shift change", meal: "Meal break", blast: "Central blast" };
+  const at = h => { const m = Math.round((6 + h) * 60) % 1440;
+                    return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); };
+  const bar = document.getElementById("daybar");
+  bar.appendChild(dayTip);
+  bar.addEventListener("mousemove", e => {
+    const r = bar.getBoundingClientRect();
+    const h = Math.min(Math.max((e.clientX - r.left) / r.width, 0), 0.999) * 24;
+    const evs = DATA.day.events, ev = evs.find(x => h >= x.from && h < x.to);
+    let name, why, from, to;
+    if (ev) { const k = kindOf(ev); name = NAME[k]; why = WHY[k]; from = ev.from; to = ev.to; }
+    else {
+      name = h < 12 ? "Day shift" : "Night shift";
+      why = "Crews drill, muck, haul ore and hoist it to the mill.";
+      from = Math.max(0, ...evs.filter(x => x.to <= h).map(x => x.to));
+      to = Math.min(24, ...evs.filter(x => x.from > h).map(x => x.from));
+    }
+    dayTip.innerHTML = "<b>" + name + " &#183; " + at(from) + " to " + at(to) + "</b>" + why;
+    dayTip.style.display = "block";
+    dayTip.style.left = Math.min(Math.max(e.clientX - r.left - 105, 0), r.width - 210) + "px";
+  });
+  bar.addEventListener("mouseleave", () => dayTip.style.display = "none");
   const clockTxt = document.getElementById("clockTxt"), dayMark = document.getElementById("dayMark");
   // On a phone the clock folds to its first line. Tapping the time opens the rest.
   clockTxt.onclick = () => { if (narrow.matches) document.getElementById("mineView").classList.toggle("showclock"); };
   // h is hours since 06:00. The clock is ours, so it can pause, jump and change speed.
-  const clk = { h: 0, playing: true, sec: DATA.day.seconds, last: performance.now() };
+  // It opens on the first working minute. Starting at 06:00 would open on a shift change, with the mine stopped.
+  const opening = DATA.day.events.find(e => e.from === 0);
+  const clk = { h: opening ? opening.to : 0, playing: true, sec: DATA.day.seconds, last: performance.now() };
   const dayPP = document.getElementById("dayPP");
   function setDayPlaying(on) { clk.playing = on; dayPP.innerHTML = on ? "&#10074;&#10074;" : "&#9654;"; }
   dayPP.onclick = () => setDayPlaying(!clk.playing);
