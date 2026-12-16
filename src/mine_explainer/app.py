@@ -138,6 +138,15 @@ def _move(label: str, path: str, new: float):
                                                       "n": st.session_state["move_n"]})
 
 
+HAUL, HARD_HAUL_MIN = "stages.hauling.cycle_min", 30.0
+
+
+def _play_hard():
+    # The same fresh mine with a longer haul, which takes about twice the trucks to feed.
+    _start_over()
+    st.session_state[HAUL] = to_widget(HAUL, HARD_HAUL_MIN)
+
+
 def _undo():
     _set_dials(st.session_state["moves"].pop()["before"])
 
@@ -411,7 +420,7 @@ SLIDERS_LINK = """<style>
 .sliders-tip button { border: 0; padding: 0; background: none; font: inherit; font-weight: 600; color: #2f80ed; cursor: pointer; }
 .sliders-tip button:hover { text-decoration: underline; }
 </style>
-<p class="sliders-tip">%s <button type="button" class="open-sliders">%s &rarr;</button>%s</p>
+<p class="sliders-tip">%s <button type="button" class="open-sliders">%s &rarr;</button></p>
 <script>
 if (!window.minesimSliders) {
   window.minesimSliders = true;
@@ -425,9 +434,8 @@ if (!window.minesimSliders) {
 
 
 def sliders_tip(r):
-    words = (("Now see how big you can get it.", "Open the sliders",
-              "<br>Too easy? Start over and drag the truck round trip to 30 min.") if won(r) else
-             ("Follow the buttons to win, hit Hint if you're stuck, or run it yourself with", "the sliders", ""))
+    words = (("Now see how big you can get it.", "Open the sliders") if won(r) else
+             ("Follow the buttons to win, hit Hint if you're stuck, or run it yourself with", "the sliders"))
     st.html(SLIDERS_LINK % words, unsafe_allow_javascript=True)
 
 
@@ -437,6 +445,10 @@ def game_panel(base, profile, r, overrides: dict[str, float], last: dict | None)
     with st.container(border=True, key="advisor"):
         st.progress(goal_share(r), text=f"{goal_line(r)}")
         if get_param(profile, TRUCKS).value == 0:
+            haul, usual = get_param(profile, HAUL).value, get_param(base, HAUL).value
+            if haul >= HARD_HAUL_MIN > usual:
+                st.markdown(f"🔥 **Hard mode.** Same mine, but a truck's round trip takes {haul:g} minutes "
+                            f"instead of {usual:g}, so you'll need a lot more trucks.")
             st.markdown(intro())
             st.button("🚚 Deploy your first truck", type="primary", width="stretch", key="deploy",
                       on_click=_move, args=("Deploy your first truck", TRUCKS, 1))
@@ -450,6 +462,10 @@ def game_panel(base, profile, r, overrides: dict[str, float], last: dict | None)
             lines.append(move_line(last["label"], outcome(base, last["before"], last["after"]), first))
         if won(r):
             lines.append(win_line(moves_to_win(base, moves)))
+            st.markdown("\n\n".join(lines))
+            lines = []
+            if get_param(profile, HAUL).value < HARD_HAUL_MIN:
+                st.button("🔥 Too easy? Play again with a longer truck route", key="play_hard", width="stretch", on_click=_play_hard)
         lines.append(limit_line(r, before))
         st.markdown("\n\n".join(lines))
         fix_buttons(base, overrides, fixes_for(limit(r)))

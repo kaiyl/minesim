@@ -45,3 +45,21 @@ def test_undoing_the_first_truck_takes_its_slider_back_to_no_trucks():
     trucks = at.slider(key=TRUCKS)
     assert trucks.value == 0 and trucks.proto.set_value
     assert says(at, "Nothing is moving the ore")
+
+
+def test_winning_offers_a_fresh_game_with_a_longer_haul():
+    at = AppTest.from_file(str(APP), default_timeout=60)
+    at.run()
+    at.button(key="deploy").click().run()
+    assert "play_hard" not in [b.key for b in at.button]
+    for k in ("hauling.truck_count", "loading.loader_count", "hauling.truck_count",
+              "development.rate_m_per_day", "hoisting.rated_tph", "milling.rated_tph"):
+        at.button(key=f"fix_stages.{k}").click().run()
+    assert not any("Hard mode" in m.value for m in at.markdown)
+    at.button(key="play_hard").click().run()
+    assert any("round trip takes 30 minutes instead of 11.5" in m.value for m in at.markdown)
+    assert at.session_state["stages.hauling.cycle_min"] == 30
+    assert at.session_state[TRUCKS] == 0 and "deploy" in [b.key for b in at.button]
+    at.button(key="deploy").click().run()
+    assert at.session_state["stages.hauling.cycle_min"] == 30
+    assert not at.exception
